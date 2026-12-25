@@ -252,6 +252,7 @@ export function App() {
                 onOpenGrammarPack={openGrammarPack}
                 onRequestVipUnlock={openVipUpgradeModal}
                 onOpenImportStudio={() => setStudioOpen(true)}
+                onJumpToSrs={() => navigateTab('srs')}
               />
             )}
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -29,7 +29,8 @@ interface VipCheckoutModalProps {
 }
 
 function formatVnd(amount: number): string {
-  return `${amount.toLocaleString('vi-VN')}đ`;
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `${safe.toLocaleString('vi-VN')}đ`;
 }
 
 export const VipCheckoutModal: React.FC<VipCheckoutModalProps> = ({
@@ -41,11 +42,22 @@ export const VipCheckoutModal: React.FC<VipCheckoutModalProps> = ({
   onActivateVip,
 }) => {
   const [promoInput, setPromoInput] = useState(initialPromo);
-  const [appliedCode, setAppliedCode] = useState(initialPromo.trim().toUpperCase());
+  const [appliedCode, setAppliedCode] = useState(
+    (initialPromo || '').trim().toUpperCase(),
+  );
   const [promoMsg, setPromoMsg] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<VipTier>(
     plan?.tier === 'vip_3m' ? 'vip_3m' : 'vip_elite',
   );
+
+  useEffect(() => {
+    if (!open) return;
+    const cleaned = (initialPromo || '').trim().toUpperCase();
+    setPromoInput(cleaned);
+    setAppliedCode(cleaned);
+    setPromoMsg(null);
+    setSelectedTier(plan?.tier === 'vip_3m' ? 'vip_3m' : 'vip_elite');
+  }, [open, initialPromo, plan?.tier]);
 
   if (!open) return null;
 
@@ -71,7 +83,9 @@ export const VipCheckoutModal: React.FC<VipCheckoutModalProps> = ({
       : appliedCode === 'KYUNGHEE30'
         ? 0.3
         : 0;
-  const finalPrice = Math.round(activePlan.basePrice * (1 - discountRatio));
+  const finalPrice = Math.round(
+    (activePlan?.basePrice ?? 199000) * (1 - discountRatio),
+  );
 
   const handleApplyPromo = (codeRaw?: string) => {
     const code = (codeRaw ?? promoInput).trim().toUpperCase();
