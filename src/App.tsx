@@ -1,38 +1,100 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Award, BookOpen, ClipboardCheck, Headphones, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  ClipboardCheck,
+  Crown,
+  Headphones,
+  Lock,
+  X,
+} from 'lucide-react';
 import { CommandPalette } from './components/CommandPalette';
 import { ExamRoom } from './components/ExamRoom';
+import { GrammarExamRoom } from './components/GrammarExamRoom';
 import { GrammarView } from './components/GrammarView';
 import { Navbar, type MainNavTab } from './components/Navbar';
+import { PricingPage } from './components/PricingPage';
 import { SrsProfileView } from './components/SrsProfileView';
 import { TrackLibraryView } from './components/TrackLibraryView';
 import { UnitLibrary } from './components/UnitLibrary';
 import { UnitPackModal } from './components/UnitPackModal';
+import {
+  VipCheckoutModal,
+  type CheckoutPlanInfo,
+} from './components/VipCheckoutModal';
+import { GRAMMAR_MOCK_PACK, GRAMMAR_UNIT_PACKS } from './data/grammarUnits';
 import { useKPeakStore } from './hooks/useKPeakStore';
 import { useSpeech } from './hooks/useSpeech';
-import type { ExamTheme, UnitPack } from './types';
+import type { ExamTheme, GrammarUnitPack, UnitPack } from './types';
+
+function getInitialTabFromPath(): MainNavTab {
+  if (typeof window !== 'undefined' && window.location.pathname === '/pricing') {
+    return 'pricing';
+  }
+  return 'library';
+}
 
 export function App() {
   const store = useKPeakStore();
   const speech = useSpeech();
 
-  const [activeTab, setActiveTab] = useState<MainNavTab>('library');
-  const [grammarInitialMode, setGrammarInitialMode] = useState<'guide' | 'exam'>('guide');
+  const [activeTab, setActiveTab] = useState<MainNavTab>(getInitialTabFromPath);
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
+  const [activeGrammarId, setActiveGrammarId] = useState<string | null>(null);
+
   const [searchOpen, setSearchOpen] = useState(false);
   const [mockPickerOpen, setMockPickerOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
+
+  // VIP Checkout modal state
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutPlan, setCheckoutPlan] = useState<CheckoutPlanInfo | null>(null);
+  const [checkoutLockedTitle, setCheckoutLockedTitle] = useState<string | null>(
+    null,
+  );
+  const [checkoutPromo, setCheckoutPromo] = useState('');
 
   const activeUnit: UnitPack | undefined = activeUnitId
     ? store.units.find((u) => u.id === activeUnitId)
     : undefined;
 
+  const activeGrammarPack: GrammarUnitPack | undefined = activeGrammarId
+    ? activeGrammarId === GRAMMAR_MOCK_PACK.id
+      ? GRAMMAR_MOCK_PACK
+      : GRAMMAR_UNIT_PACKS.find((g) => g.id === activeGrammarId)
+    : undefined;
+
   const mockReading = store.units.find((u) => u.isMockExam && u.skill === 'reading');
   const mockListening = store.units.find((u) => u.isMockExam && u.skill === 'listening');
+  const hasElite = store.vipStatus.tier === 'vip_elite';
 
-  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  const navigateTab = (tab: MainNavTab) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      const targetPath = tab === 'pricing' ? '/pricing' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Handle browser Back/Forward for /pricing
   useEffect(() => {
-    if (activeUnit) return;
+    const onPopState = () => {
+      setActiveTab(
+        window.location.pathname === '/pricing' ? 'pricing' : 'library',
+      );
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Global Ctrl+K / Cmd+K shortcut
+  useEffect(() => {
+    if (activeUnit || activeGrammarPack) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -40,11 +102,12 @@ export function App() {
       } else if (e.key === 'Escape') {
         setSearchOpen(false);
         setMockPickerOpen(false);
+        setCheckoutOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeUnit]);
+  }, [activeUnit, activeGrammarPack]);
 
   const cycleTheme = () => {
     const order: ExamTheme[] = ['paper', 'sepia', 'slate'];
@@ -53,17 +116,25 @@ export function App() {
   };
 
   const openUnit = (unit: UnitPack) => {
+    setActiveGrammarId(null);
     setActiveUnitId(unit.id);
     window.scrollTo({ top: 0 });
   };
 
-  const openGrammarExam = () => {
-    setGrammarInitialMode('exam');
-    setActiveTab('grammar');
-    setMockPickerOpen(false);
+  const openGrammarPack = (pack: GrammarUnitPack) => {
+    setActiveUnitId(null);
+    setActiveGrammarId(pack.id);
     window.scrollTo({ top: 0 });
   };
 
+  const openVipUpgradeModal = (lockedTitle: string) => {
+    setCheckoutPlan(null);
+    setCheckoutLockedTitle(lockedTitle);
+    setCheckoutPromo('');
+    setCheckoutOpen(true);
+  };
+
+  // Reading or Listening Exam Room
   if (activeUnit) {
     return (
       <ExamRoom
@@ -96,6 +167,35 @@ export function App() {
     );
   }
 
+  // Grammar Exam Room (Resizable Split-Pane + Cross-Pane Blanks + Universal Highlight)
+  if (activeGrammarPack) {
+    return (
+      <GrammarExamRoom
+        pack={activeGrammarPack}
+        progress={store.progressMap[activeGrammarPack.id]}
+        examTheme={store.examTheme}
+        onChangeTheme={store.setExamTheme}
+        highlightsMap={store.highlightsMap}
+        onUpdateHighlights={store.setSentenceHighlights}
+        onSaveProgress={store.saveUnitProgress}
+        onRecordHistory={store.recordHistory}
+        onSaveSrs={(phrase, contextSentence, note) =>
+          store.addSrsCard({
+            phrase,
+            contextSentence,
+            note,
+            unitId: activeGrammarPack.id,
+            unitTitle: activeGrammarPack.isMockExam
+              ? activeGrammarPack.titleKr
+              : `${activeGrammarPack.unitNumber}과 문법 · ${activeGrammarPack.titleKr}`,
+          })
+        }
+        onSpeakText={speech.speakText}
+        onExit={() => setActiveGrammarId(null)}
+      />
+    );
+  }
+
   const appThemeClass =
     store.examTheme === 'sepia'
       ? 'app-theme-sepia'
@@ -113,77 +213,110 @@ export function App() {
     >
       <Navbar
         activeTab={activeTab}
-        onSelectTab={(tab) => {
-          if (tab === 'grammar') setGrammarInitialMode('guide');
-          setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onSelectTab={navigateTab}
         theme={store.examTheme}
         onCycleTheme={cycleTheme}
         srsCount={store.srsCards.length}
+        vipStatus={store.vipStatus}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenMockPicker={() => setMockPickerOpen(true)}
       />
 
       <main className="pb-16">
-        {(activeTab === 'library' ||
-          activeTab === 'reading' ||
-          activeTab === 'listening') && (
-          <UnitLibrary
-            mode={activeTab}
-            theme={store.examTheme}
-            units={store.units}
-            progressMap={store.progressMap}
-            audioMetaMap={store.audioMetaMap}
-            onOpenUnit={openUnit}
-            onOpenGrammarExam={openGrammarExam}
-            onOpenImportStudio={() => setStudioOpen(true)}
-          />
-        )}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+          >
+            {(activeTab === 'library' ||
+              activeTab === 'reading' ||
+              activeTab === 'listening') && (
+              <UnitLibrary
+                mode={activeTab}
+                theme={store.examTheme}
+                units={store.units}
+                progressMap={store.progressMap}
+                audioMetaMap={store.audioMetaMap}
+                vipStatus={store.vipStatus}
+                examGoal={store.examGoal}
+                onUpdateExamGoal={store.updateExamGoal}
+                studiedDays={store.studiedDays}
+                streakCount={store.streakCount}
+                onToggleStudiedDay={store.toggleStudiedDay}
+                history={store.history}
+                srsCards={store.srsCards}
+                onOpenUnit={openUnit}
+                onOpenGrammarPack={openGrammarPack}
+                onRequestVipUnlock={openVipUpgradeModal}
+                onOpenImportStudio={() => setStudioOpen(true)}
+              />
+            )}
 
-        {activeTab === 'grammar' && (
-          <GrammarView
-            initialMode={grammarInitialMode}
-            theme={store.examTheme}
-            onSpeakText={speech.speakText}
-            speakingId={speech.speakingId}
-            onRecordHistory={store.recordHistory}
-          />
-        )}
+            {activeTab === 'grammar' && (
+              <GrammarView
+                theme={store.examTheme}
+                vipStatus={store.vipStatus}
+                progressMap={store.progressMap}
+                onOpenGrammarPack={openGrammarPack}
+                onRequestVipUnlock={openVipUpgradeModal}
+                onSpeakText={speech.speakText}
+                speakingId={speech.speakingId}
+              />
+            )}
 
-        {activeTab === 'tracks' && (
-          <TrackLibraryView
-            theme={store.examTheme}
-            audioMetaMap={store.audioMetaMap}
-            bookmarkedTracks={store.bookmarkedTracks}
-            onToggleBookmark={store.toggleTrackBookmark}
-            onImportTrackFolder={store.importTrackFolder}
-            onSpeakText={speech.speakText}
-            onStopSpeech={speech.stop}
-          />
-        )}
+            {activeTab === 'tracks' && (
+              <TrackLibraryView
+                theme={store.examTheme}
+                audioMetaMap={store.audioMetaMap}
+                bookmarkedTracks={store.bookmarkedTracks}
+                onToggleBookmark={store.toggleTrackBookmark}
+                onImportTrackFolder={store.importTrackFolder}
+                onSpeakText={speech.speakText}
+                onStopSpeech={speech.stop}
+              />
+            )}
 
-        {activeTab === 'srs' && (
-          <SrsProfileView
-            theme={store.examTheme}
-            user={store.user}
-            syncState={store.syncState}
-            authMessage={store.authMessage}
-            standaloneSignInUrl={store.standaloneSignInUrl}
-            onSignInGoogle={store.handleSignInGoogle}
-            onSignOut={store.handleSignOut}
-            units={store.units}
-            progressMap={store.progressMap}
-            srsCards={store.srsCards}
-            bookmarkedTracks={store.bookmarkedTracks}
-            history={store.history}
-            onRateSrs={store.rateSrsCard}
-            onDeleteSrs={store.deleteSrsCard}
-            onSpeakText={speech.speakText}
-            speakingId={speech.speakingId}
-            onOpenImportStudio={() => setStudioOpen(true)}
-          />
-        )}
+            {activeTab === 'srs' && (
+              <SrsProfileView
+                theme={store.examTheme}
+                user={store.user}
+                syncState={store.syncState}
+                authMessage={store.authMessage}
+                standaloneSignInUrl={store.standaloneSignInUrl}
+                onSignInGoogle={store.handleSignInGoogle}
+                onSignOut={store.handleSignOut}
+                units={store.units}
+                progressMap={store.progressMap}
+                srsCards={store.srsCards}
+                bookmarkedTracks={store.bookmarkedTracks}
+                history={store.history}
+                onRateSrs={store.rateSrsCard}
+                onDeleteSrs={store.deleteSrsCard}
+                onSpeakText={speech.speakText}
+                speakingId={speech.speakingId}
+                onOpenImportStudio={() => setStudioOpen(true)}
+              />
+            )}
+
+            {activeTab === 'pricing' && (
+              <PricingPage
+                theme={store.examTheme}
+                holderName={store.user?.displayName || 'KYUNGHEE SCHOLAR'}
+                vipStatus={store.vipStatus}
+                onActivateVip={store.activateVip}
+                onSelectPlanCheckout={(plan, promo) => {
+                  setCheckoutPlan(plan);
+                  setCheckoutLockedTitle(null);
+                  setCheckoutPromo(promo);
+                  setCheckoutOpen(true);
+                }}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       {/* Command Palette (Ctrl+K) */}
@@ -191,12 +324,18 @@ export function App() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         units={store.units}
-        onSelectUnit={openUnit}
-        onJumpGrammar={() => setActiveTab('grammar')}
-        onJumpTrack={() => setActiveTab('tracks')}
+        onSelectUnit={(u) => {
+          const isLocked =
+            (u.isMockExam && !hasElite) ||
+            (!u.isMockExam && u.unitNumber > 3 && store.vipStatus.tier === 'free');
+          if (isLocked) openVipUpgradeModal(u.titleKr);
+          else openUnit(u);
+        }}
+        onJumpGrammar={() => navigateTab('grammar')}
+        onJumpTrack={() => navigateTab('tracks')}
       />
 
-      {/* Quick Mock Exam Picker Modal (Thi thử ngay ->) */}
+      {/* Quick Mock Exam Picker Modal */}
       {mockPickerOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
@@ -210,7 +349,7 @@ export function App() {
               <div className="flex items-center gap-2">
                 <Award className="h-4 w-4 text-[#4F46E5]" />
                 <h3 className="text-sm font-bold text-[#0F172A]">
-                  Chọn Đề thi Tổng hợp Kyunghee 3
+                  Chọn 1 trong 3 Đề thi Flagship Kyunghee 3
                 </h3>
               </div>
               <button
@@ -228,24 +367,30 @@ export function App() {
                   type="button"
                   onClick={() => {
                     setMockPickerOpen(false);
-                    openUnit(mockReading);
+                    if (hasElite) openUnit(mockReading);
+                    else openVipUpgradeModal('Kyunghee 3 Reading Flagship Mock (MOCK-R3)');
                   }}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-50/40"
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-amber-400 hover:bg-amber-50/40"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
                       <BookOpen className="h-4 w-4" />
                     </span>
                     <div>
-                      <div className="text-sm font-bold text-[#0F172A]">
-                        Đề thi Tổng hợp Đọc 3
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                        <span>Đề thi Tổng hợp Đọc 3</span>
+                        {!hasElite && <Crown className="h-3.5 w-3.5 text-amber-500" />}
                       </div>
                       <div className="font-mono text-xs text-[#64748B]">
                         MOCK-R3 · 30 phút · 15 câu
                       </div>
                     </div>
                   </div>
-                  <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                  {hasElite ? (
+                    <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-amber-500" />
+                  )}
                 </button>
               )}
 
@@ -254,51 +399,76 @@ export function App() {
                   type="button"
                   onClick={() => {
                     setMockPickerOpen(false);
-                    openUnit(mockListening);
+                    if (hasElite) openUnit(mockListening);
+                    else openVipUpgradeModal('Kyunghee 3 Listening Full Audio Mock (MOCK-L3)');
                   }}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-50/40"
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-blue-400 hover:bg-blue-50/40"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
                       <Headphones className="h-4 w-4" />
                     </span>
                     <div>
-                      <div className="text-sm font-bold text-[#0F172A]">
-                        Đề thi Tổng hợp Nghe 3
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                        <span>Đề thi Tổng hợp Nghe 3</span>
+                        {!hasElite && <Crown className="h-3.5 w-3.5 text-amber-500" />}
                       </div>
                       <div className="font-mono text-xs text-[#64748B]">
                         MOCK-L3 · 25 phút · 15 câu
                       </div>
                     </div>
                   </div>
-                  <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                  {hasElite ? (
+                    <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-amber-500" />
+                  )}
                 </button>
               )}
 
               <button
                 type="button"
-                onClick={openGrammarExam}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-50/40"
+                onClick={() => {
+                  setMockPickerOpen(false);
+                  if (hasElite) openGrammarPack(GRAMMAR_MOCK_PACK);
+                  else openVipUpgradeModal('Kyunghee 3 Grammar Intensive Mock (MOCK-G3)');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-emerald-400 hover:bg-emerald-50/40"
               >
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F3E8FF] text-[#7E22CE]">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#DCFCE7] text-[#15803D]">
                     <ClipboardCheck className="h-4 w-4" />
                   </span>
                   <div>
-                    <div className="text-sm font-bold text-[#0F172A]">
-                      Đề thi Tổng hợp Ngữ pháp 3
+                    <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                      <span>Đề thi Tổng hợp Ngữ pháp 3</span>
+                      {!hasElite && <Crown className="h-3.5 w-3.5 text-amber-500" />}
                     </div>
                     <div className="font-mono text-xs text-[#64748B]">
                       MOCK-G3 · 25 phút · 25 câu
                     </div>
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                {hasElite ? (
+                  <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                ) : (
+                  <Lock className="h-4 w-4 text-amber-500" />
+                )}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* VIP Checkout / Upgrade Modal */}
+      <VipCheckoutModal
+        open={checkoutOpen}
+        plan={checkoutPlan}
+        lockedItemTitle={checkoutLockedTitle}
+        initialPromo={checkoutPromo}
+        onClose={() => setCheckoutOpen(false)}
+        onActivateVip={store.activateVip}
+      />
 
       {/* Import Studio Modal */}
       <UnitPackModal

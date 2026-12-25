@@ -1,12 +1,27 @@
 import React, { useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Clock,
+  Crown,
   Eye,
   FolderUp,
+  Lock,
 } from 'lucide-react';
+import { GRAMMAR_MOCK_PACK, GRAMMAR_UNIT_PACKS } from '../data/grammarUnits';
 import type { StoredAudioMeta } from '../engines/audioIndexedDB';
-import type { ExamTheme, UnitPack, UnitProgress } from '../types';
+import type {
+  AttemptHistoryItem,
+  ExamTheme,
+  GrammarUnitPack,
+  SrsCard,
+  UnitPack,
+  UnitProgress,
+  VipStatus,
+} from '../types';
+import { BentoStudyHub } from './BentoStudyHub';
+import { Book3DCard } from './Book3DCard';
+import { SpotlightCard } from './SpotlightCard';
 import { UnitPreviewModal } from './UnitPreviewModal';
 
 interface UnitLibraryProps {
@@ -15,8 +30,17 @@ interface UnitLibraryProps {
   units: UnitPack[];
   progressMap: Record<string, UnitProgress>;
   audioMetaMap: Record<string, StoredAudioMeta>;
+  vipStatus: VipStatus;
+  examGoal: { date: string; label: string };
+  onUpdateExamGoal: (date: string, label: string) => void;
+  studiedDays: string[];
+  streakCount: number;
+  onToggleStudiedDay: (iso: string) => void;
+  history: AttemptHistoryItem[];
+  srsCards: SrsCard[];
   onOpenUnit: (unit: UnitPack) => void;
-  onOpenGrammarExam: () => void;
+  onOpenGrammarPack: (pack: GrammarUnitPack) => void;
+  onRequestVipUnlock: (title: string) => void;
   onOpenImportStudio: () => void;
 }
 
@@ -50,8 +74,17 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
   units,
   progressMap,
   audioMetaMap,
+  vipStatus,
+  examGoal,
+  onUpdateExamGoal,
+  studiedDays,
+  streakCount,
+  onToggleStudiedDay,
+  history,
+  srsCards,
   onOpenUnit,
-  onOpenGrammarExam,
+  onOpenGrammarPack,
+  onRequestVipUnlock,
   onOpenImportStudio,
 }) => {
   const [readingFilter, setReadingFilter] = useState<ReadingQuickFilter>('all');
@@ -61,6 +94,8 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
   } | null>(null);
 
   const isSlate = theme === 'slate';
+  const hasVip = vipStatus.tier !== 'free';
+  const hasElite = vipStatus.tier === 'vip_elite';
 
   const mockReading = units.find((u) => u.isMockExam && u.skill === 'reading');
   const mockListening = units.find((u) => u.isMockExam && u.skill === 'listening');
@@ -93,21 +128,30 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
     });
   }, [readingUnits, readingFilter, progressMap]);
 
-  const cardBase = isSlate
-    ? 'border-[#2E3340] bg-[#1E2128] hover:border-indigo-400/60'
-    : 'border-[#E5E7EB] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] hover:border-indigo-300 hover:shadow-[0_8px_24px_rgba(79,70,229,0.08)]';
+  // Metrics for Bento Hub
+  const avgScore =
+    history.length > 0
+      ? Math.round(
+          history.reduce((acc, h) => acc + h.scorePercent, 0) / history.length,
+        )
+      : null;
+  const readingDone = readingUnits.filter(
+    (u) => progressMap[u.id]?.status === 'completed',
+  ).length;
+  const listeningDone = listeningUnits.filter(
+    (u) => progressMap[u.id]?.status === 'completed',
+  ).length;
+  const srsMastered = srsCards.filter((c) => c.status === 'mastered').length;
 
-  const renderStandardCard = (
-    unit: UnitPack,
-    options?: {
-      badgeText: string;
-      badgeStyle: string;
-      flagshipBorder?: boolean;
-      ctaLabel?: string;
-    },
-  ) => {
+  const cardSurface = isSlate
+    ? 'border border-[#2E3340] bg-[#1E2128]'
+    : 'border border-[#E5E7EB] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_rgba(79,70,229,0.08)]';
+
+  const renderStandardCard = (unit: UnitPack) => {
     const code = getUnitCode(unit);
     const prog = progressMap[unit.id];
+    const isFreeUnit = unit.unitNumber >= 1 && unit.unitNumber <= 3;
+    const isLocked = !isFreeUnit && !hasVip;
     const hasMp3 =
       unit.skill === 'listening' &&
       Boolean(
@@ -115,208 +159,249 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
           (unit.trackNumber && audioMetaMap[`track:${unit.trackNumber}`]),
       );
 
-    const badgeText =
-      options?.badgeText ??
-      (unit.skill === 'reading' ? 'ĐỌC 3 · 읽기' : 'NGHE 3 · 듣기');
-    const badgeStyle =
-      options?.badgeStyle ??
-      (unit.skill === 'reading'
-        ? 'bg-[#DCFCE7] text-[#15803D]'
-        : 'bg-[#FEF3C7] text-[#B45309]');
+    const handleLaunch = () => {
+      if (isLocked) {
+        onRequestVipUnlock(`${unit.unitNumber}과 · ${unit.titleKr}`);
+      } else {
+        onOpenUnit(unit);
+      }
+    };
 
     return (
-      <div
+      <SpotlightCard
         key={unit.id}
         id={`unit-card-${unit.id}`}
-        className={`flex flex-col justify-between rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-0.5 ${
-          options?.flagshipBorder
-            ? isSlate
-              ? 'border-indigo-500/60 bg-[#1E2128] ring-1 ring-indigo-500/30'
-              : 'border-sky-300/90 bg-white shadow-[0_4px_16px_rgba(79,70,229,0.07)] ring-1 ring-indigo-100 hover:border-indigo-400'
-            : cardBase
-        }`}
+        className={`hover:-translate-y-0.5 ${cardSurface}`}
       >
-        <div>
-          {/* Row 1: Pastel Badge | Monospace Code */}
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeStyle}`}
-            >
-              {badgeText}
-              {hasMp3 && (
+        <div className="flex h-full flex-col justify-between p-5">
+          <div>
+            {/* Row 1: Skill + Tier Badge | Monospace Code */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
                 <span
-                  className="h-2 w-2 rounded-full bg-emerald-500"
-                  title="Đã gắn file MP3 gốc"
-                />
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    unit.skill === 'reading'
+                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                      : 'bg-[#FEF3C7] text-[#B45309]'
+                  }`}
+                >
+                  {unit.skill === 'reading' ? '읽기 3' : '듣기 3'}
+                  {hasMp3 && (
+                    <span
+                      className="h-2 w-2 rounded-full bg-emerald-500"
+                      title="Đã có file MP3 gốc"
+                    />
+                  )}
+                </span>
+
+                {isFreeUnit ? (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
+                    MIỄN PHÍ
+                  </span>
+                ) : (
+                  <span
+                    className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      hasVip
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-800 ring-1 ring-amber-300/70'
+                    }`}
+                  >
+                    <Crown className="h-2.5 w-2.5 text-amber-600" />
+                    VIP
+                  </span>
+                )}
+              </div>
+
+              <span className="font-mono text-xs font-medium text-[#64748B]">
+                {code}
+              </span>
+            </div>
+
+            {/* Row 2: Title */}
+            <h3
+              className={`kr-text mt-3 line-clamp-2 text-[16px] leading-snug font-bold ${
+                isSlate ? 'text-white' : 'text-[#0F172A]'
+              }`}
+            >
+              {unit.titleKr}
+            </h3>
+
+            {/* Row 3: Description */}
+            <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-[#64748B]">
+              {getCardDescription(unit)}
+            </p>
+
+            {/* Row 4: Meta */}
+            <div className="mt-4 flex items-center justify-between gap-2 text-xs text-[#64748B]">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 opacity-75" />
+                {unit.estimatedMinutes} phút · {unit.questions.length} câu
+              </span>
+              <span className="kr-text font-mono text-[11px] text-[#64748B]">
+                {unit.unitNumber}과 · Kyunghee 3
+              </span>
+            </div>
+          </div>
+
+          {/* Row 5: Footer */}
+          <div
+            className={`mt-4 flex items-center justify-between border-t pt-3 ${
+              isSlate ? 'border-[#2E3340]' : 'border-slate-100'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewTarget({ unit, code })}
+              className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
+                isSlate
+                  ? 'text-slate-400 hover:text-white'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>
+                {prog?.bestScore !== undefined
+                  ? `Cao nhất ${prog.bestScore}%`
+                  : 'Xem cấu trúc'}
+              </span>
+            </button>
+
+            <motion.button
+              whileTap={{ scale: 0.96 }}
+              type="button"
+              onClick={handleLaunch}
+              className={`inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
+                isLocked
+                  ? 'bg-amber-500 text-white hover:bg-amber-600'
+                  : 'bg-[#4F46E5] text-white hover:bg-[#4338CA]'
+              }`}
+            >
+              {isLocked ? (
+                <>
+                  <Lock className="h-3 w-3" />
+                  <span>Mở VIP</span>
+                </>
+              ) : (
+                <>
+                  <span>Vào thi</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </>
               )}
-            </span>
-            <span className="font-mono text-xs font-medium text-[#64748B]">
-              {code}
-            </span>
-          </div>
-
-          {/* Row 2: Bold Title */}
-          <h3
-            className={`kr-text mt-3 line-clamp-2 text-[16px] leading-snug font-bold ${
-              isSlate ? 'text-white' : 'text-[#0F172A]'
-            }`}
-          >
-            {unit.titleKr}
-          </h3>
-
-          {/* Row 3: Short Description */}
-          <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-[#64748B]">
-            {getCardDescription(unit)}
-          </p>
-
-          {/* Row 4: Meta */}
-          <div className="mt-4 flex items-center justify-between gap-2 text-xs text-[#64748B]">
-            <span className="inline-flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 opacity-75" />
-              {unit.estimatedMinutes} phút · {unit.questions.length} câu
-            </span>
-            <span className="kr-text font-mono text-[11px] text-[#64748B]">
-              {unit.isMockExam
-                ? 'Kyunghee 3'
-                : `${unit.unitNumber}과 · Kyunghee 3`}
-            </span>
+            </motion.button>
           </div>
         </div>
-
-        {/* Hairline Divider & Row 5 Footer */}
-        <div
-          className={`mt-4 flex items-center justify-between border-t pt-3 ${
-            isSlate ? 'border-[#2E3340]' : 'border-slate-100'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setPreviewTarget({ unit, code })}
-            className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
-              isSlate
-                ? 'text-slate-400 hover:text-white'
-                : 'text-[#64748B] hover:text-[#0F172A]'
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" />
-            <span>
-              {prog?.bestScore !== undefined
-                ? `Cao nhất ${prog.bestScore}%`
-                : 'Xem cấu trúc'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenUnit(unit)}
-            className="inline-flex items-center gap-1 rounded-full bg-[#4F46E5] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4338CA]"
-          >
-            <span>{options?.ctaLabel ?? (unit.isMockExam ? 'Vào thi' : 'Luyện tập')}</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
+      </SpotlightCard>
     );
   };
 
   return (
     <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-      {/* SECTION 1: ĐỀ THI TỔNG HỢP KYUNGHEE 3 (Only in 'library' overview) */}
+      {/* SECTION 1: 3 FLAGSHIP 3D BOOKS + BENTO STUDY COMMAND HUB (Overview only) */}
       {mode === 'library' && (
-        <section aria-labelledby="sec-mock-exams">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h1
-                id="sec-mock-exams"
-                className={`text-xl font-extrabold tracking-tight sm:text-2xl ${
-                  isSlate ? 'text-white' : 'text-[#0F172A]'
-                }`}
-              >
-                Đề thi Tổng hợp Kyunghee 3
-              </h1>
-              <p className="mt-1 text-sm text-[#64748B]">
-                Mô phỏng kỳ thi học phần chuẩn bấm giờ · Chấm điểm & nhảy dẫn chứng tức thì
-              </p>
-            </div>
-            <span className="font-mono text-xs font-semibold text-[#64748B]">
-              3 đề thi chuẩn
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {mockReading &&
-              renderStandardCard(mockReading, {
-                badgeText: 'ĐỀ THI CHUẨN',
-                badgeStyle: 'bg-[#E0F2FE] text-[#0284C7]',
-                flagshipBorder: true,
-                ctaLabel: 'Vào thi',
-              })}
-
-            {mockListening &&
-              renderStandardCard(mockListening, {
-                badgeText: 'FULL AUDIO',
-                badgeStyle: 'bg-[#FEF3C7] text-[#B45309]',
-                ctaLabel: 'Vào thi',
-              })}
-
-            {/* Grammar 3 Mock Card (MOCK-G3) */}
-            <div
-              id="unit-card-mock-grammar"
-              className={`flex flex-col justify-between rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-0.5 ${cardBase}`}
-            >
+        <>
+          <section aria-labelledby="sec-flagship-books">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center rounded-full bg-[#F3E8FF] px-2.5 py-0.5 text-xs font-semibold text-[#7E22CE]">
-                    TRỌNG TÂM
-                  </span>
-                  <span className="font-mono text-xs font-medium text-[#64748B]">
-                    MOCK-G3
-                  </span>
-                </div>
-
-                <h3
-                  className={`kr-text mt-3 line-clamp-2 text-[16px] leading-snug font-bold ${
+                <h1
+                  id="sec-flagship-books"
+                  className={`text-xl font-extrabold tracking-tight sm:text-2xl ${
                     isSlate ? 'text-white' : 'text-[#0F172A]'
                   }`}
                 >
-                  경희 한국어 문법 3 종합 모의고사
-                </h3>
-
-                <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-[#64748B]">
-                  Đề thi Tổng hợp Ngữ pháp 3 · Ngữ cảnh · Hội thoại A–B · Tìm câu sai · Nối câu
+                  3 Cuốn Đề Tuyển Chọn · Kyunghee 3 Flagship
+                </h1>
+                <p className="mt-1 text-sm text-[#64748B]">
+                  Rê chuột lên bìa sách 3D để khám phá · Đề chuẩn bấm giờ sát cấu trúc thi học phần
                 </p>
-
-                <div className="mt-4 flex items-center justify-between gap-2 text-xs text-[#64748B]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 opacity-75" />
-                    25 phút · 25 câu
-                  </span>
-                  <span className="font-mono text-[11px] text-[#64748B]">
-                    1과–10과 · Kyunghee 3
-                  </span>
-                </div>
               </div>
-
-              <div
-                className={`mt-4 flex items-center justify-between border-t pt-3 ${
-                  isSlate ? 'border-[#2E3340]' : 'border-slate-100'
-                }`}
-              >
-                <span className="text-xs font-medium text-[#64748B]">
-                  28 cấu trúc cốt lõi
-                </span>
-                <button
-                  type="button"
-                  onClick={onOpenGrammarExam}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#4F46E5] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4338CA]"
-                >
-                  <span>Vào thi</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <span className="font-mono text-xs font-semibold text-[#64748B]">
+                MOCK-R3 · MOCK-L3 · MOCK-G3
+              </span>
             </div>
-          </div>
-        </section>
+
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {mockReading && (
+                <Book3DCard
+                  id="flagship-book-reading"
+                  rankLabel="#1"
+                  code="MOCK-R3"
+                  badgeText="ĐỌC 3 CHUẨN"
+                  titleEn="Kyunghee 3 Reading Flagship Mock"
+                  titleKr="경희 한국어 읽기 3 종합 모의고사"
+                  subtitleVn="Đề thi chuẩn Đọc 3 · Kéo thả tiêu đề xuyên cột · Giải thích 4 lớp"
+                  metaText="30 phút · 15 câu"
+                  color="gold"
+                  theme={theme}
+                  isVipLocked={!hasElite}
+                  bestScore={progressMap[mockReading.id]?.bestScore}
+                  onStart={() =>
+                    hasElite
+                      ? onOpenUnit(mockReading)
+                      : onRequestVipUnlock('Kyunghee 3 Reading Flagship Mock (MOCK-R3)')
+                  }
+                />
+              )}
+
+              {mockListening && (
+                <Book3DCard
+                  id="flagship-book-listening"
+                  rankLabel="#2"
+                  code="MOCK-L3"
+                  badgeText="FULL AUDIO"
+                  titleEn="Kyunghee 3 Listening Full Audio Mock"
+                  titleKr="경희 한국어 듣기 3 종합 모의고사"
+                  subtitleVn="Đề thi chuẩn Nghe 3 · Sơ đồ kéo thả · Nhảy đoạn dẫn chứng MP3/TTS"
+                  metaText="25 phút · 15 câu"
+                  color="sapphire"
+                  theme={theme}
+                  isVipLocked={!hasElite}
+                  bestScore={progressMap[mockListening.id]?.bestScore}
+                  onStart={() =>
+                    hasElite
+                      ? onOpenUnit(mockListening)
+                      : onRequestVipUnlock('Kyunghee 3 Listening Full Audio Mock (MOCK-L3)')
+                  }
+                />
+              )}
+
+              <Book3DCard
+                id="flagship-book-grammar"
+                rankLabel="#3"
+                code="MOCK-G3"
+                badgeText="NGỮ PHÁP SÂU"
+                titleEn="Kyunghee 3 Grammar Intensive Mock"
+                titleKr="경희 한국어 문법 3 심화 모의고사"
+                subtitleVn="Đề chuyên sâu Ngữ pháp 3 · Hội thoại A–B · Tìm câu sai · Nối câu"
+                metaText="25 phút · 25 câu"
+                color="emerald"
+                theme={theme}
+                isVipLocked={!hasElite}
+                bestScore={progressMap[GRAMMAR_MOCK_PACK.id]?.bestScore}
+                onStart={() =>
+                  hasElite
+                    ? onOpenGrammarPack(GRAMMAR_MOCK_PACK)
+                    : onRequestVipUnlock('Kyunghee 3 Grammar Intensive Mock (MOCK-G3)')
+                }
+              />
+            </div>
+          </section>
+
+          {/* BENTO STUDY COMMAND HUB */}
+          <BentoStudyHub
+            theme={theme}
+            examDate={examGoal.date}
+            examLabel={examGoal.label}
+            onUpdateExamDate={onUpdateExamGoal}
+            studiedDays={studiedDays}
+            onToggleTodayStudied={onToggleStudiedDay}
+            avgScore={avgScore}
+            streakCount={streakCount}
+            readingDone={readingDone}
+            listeningDone={listeningDone}
+            srsMastered={srsMastered}
+            srsTotal={srsCards.length}
+          />
+        </>
       )}
 
       {/* SECTION 2: LUYỆN ĐỌC HIỂU TỪNG BÀI (읽기 3 — 10 BÀI) */}
@@ -338,7 +423,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
                 </span>
               </div>
               <p className="mt-1 text-sm text-[#64748B]">
-                Highlight 2 tầng 0px giật chữ · Kéo thả tiêu đề xuyên cột · Nhảy dẫn chứng Spotlight
+                Thanh kéo 2 bên · Highlight 2 tầng trên cả bài đọc & đáp án · Quiz Từ vựng Chốt bài
               </p>
             </div>
 
@@ -394,7 +479,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
                 </span>
               </div>
               <p className="mt-1 text-sm text-[#64748B]">
-                Phiếu ghi chú & sơ đồ kéo thả · Lời thoại song ngữ Shadowing · Chấm xanh = đã có MP3 gốc
+                Phiếu ghi chú kéo thả · Transcript Shadowing & Highlight 2 tầng · Chấm xanh = có MP3 gốc
               </p>
             </div>
 
@@ -419,6 +504,133 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         </section>
       )}
 
+      {/* SECTION 4: LUYỆN NGỮ PHÁP 3 TỪNG BÀI (문법 3 — 10 BÀI) on Library overview */}
+      {mode === 'library' && (
+        <section aria-labelledby="sec-grammar-units">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h2
+                  id="sec-grammar-units"
+                  className={`text-lg font-extrabold tracking-tight sm:text-xl ${
+                    isSlate ? 'text-white' : 'text-[#0F172A]'
+                  }`}
+                >
+                  Phòng Luyện Ngữ pháp 3 (<span className="kr-text">문법 3</span>)
+                </h2>
+                <span className="rounded-full bg-[#F3E8FF] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#7E22CE]">
+                  {GRAMMAR_UNIT_PACKS.length} bài
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-[#64748B]">
+                Phòng thi 2 cột kéo được · Kéo thả chỗ trống [ ㉠ ] [ ㉡ ] · Giải thích 4 lớp & Quiz từ vựng
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {GRAMMAR_UNIT_PACKS.map((gp) => {
+              const isFreeUnit = gp.unitNumber <= 3;
+              const isLocked = !isFreeUnit && !hasVip;
+              const prog = progressMap[gp.id];
+
+              return (
+                <SpotlightCard
+                  key={gp.id}
+                  id={`unit-card-${gp.id}`}
+                  className={`hover:-translate-y-0.5 ${cardSurface}`}
+                >
+                  <div className="flex h-full flex-col justify-between p-5">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-full bg-[#F3E8FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#7E22CE]">
+                            문법 3
+                          </span>
+                          {isFreeUnit ? (
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
+                              MIỄN PHÍ
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                              <Crown className="h-2.5 w-2.5 text-amber-600" />
+                              VIP
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono text-xs font-medium text-[#64748B]">
+                          {gp.code}
+                        </span>
+                      </div>
+
+                      <h3
+                        className={`kr-text mt-3 line-clamp-2 text-[16px] leading-snug font-bold ${
+                          isSlate ? 'text-white' : 'text-[#0F172A]'
+                        }`}
+                      >
+                        {gp.titleKr}
+                      </h3>
+                      <p className="mt-1.5 line-clamp-2 text-[13px] text-[#64748B]">
+                        {gp.titleVn}
+                      </p>
+
+                      <div className="mt-4 flex items-center justify-between text-xs text-[#64748B]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Clock className="h-3.5 w-3.5 opacity-75" />
+                          {gp.estimatedMinutes} phút · {gp.questions.length} câu
+                        </span>
+                        <span className="kr-text font-mono text-[11px]">
+                          {gp.unitNumber}과 · {gp.patterns.length} cấu trúc
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`mt-4 flex items-center justify-between border-t pt-3 ${
+                        isSlate ? 'border-[#2E3340]' : 'border-slate-100'
+                      }`}
+                    >
+                      <span className="text-xs font-medium text-[#64748B]">
+                        {prog?.bestScore !== undefined
+                          ? `Cao nhất ${prog.bestScore}%`
+                          : 'Kéo thả · Hội thoại'}
+                      </span>
+
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        type="button"
+                        onClick={() =>
+                          isLocked
+                            ? onRequestVipUnlock(`${gp.unitNumber}과 문법 · ${gp.titleKr}`)
+                            : onOpenGrammarPack(gp)
+                        }
+                        className={`inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-semibold text-white transition-colors ${
+                          isLocked
+                            ? 'bg-amber-500 hover:bg-amber-600'
+                            : 'bg-[#4F46E5] hover:bg-[#4338CA]'
+                        }`}
+                      >
+                        {isLocked ? (
+                          <>
+                            <Lock className="h-3 w-3" />
+                            <span>Mở VIP</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Vào thi</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </motion.button>
+                    </div>
+                  </div>
+                </SpotlightCard>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Preview Structure Modal */}
       <UnitPreviewModal
         unit={previewTarget?.unit ?? null}
@@ -427,7 +639,15 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
           previewTarget ? progressMap[previewTarget.unit.id] : undefined
         }
         onClose={() => setPreviewTarget(null)}
-        onStart={onOpenUnit}
+        onStart={(u) => {
+          const isLocked =
+            !u.isMockExam && u.unitNumber > 3 && !hasVip;
+          if (isLocked) {
+            onRequestVipUnlock(`${u.unitNumber}과 · ${u.titleKr}`);
+          } else {
+            onOpenUnit(u);
+          }
+        }}
       />
     </div>
   );

@@ -30,6 +30,8 @@ import {
   Target,
   XCircle,
 } from 'lucide-react';
+import { launchConfetti } from '../engines/confetti';
+import { buildFourLayerExplanation } from '../engines/explanationEnricher';
 import type {
   ExamTheme,
   HighlightSpan,
@@ -37,12 +39,16 @@ import type {
   UnitPack,
   UnitProgress,
   UnitQuestionOption,
+  UnitVocabItem,
 } from '../types';
+import { DetailedExplanationBox } from './DetailedExplanationBox';
 import { HighlightableText } from './HighlightableText';
 import {
   ListeningPlayer,
   type ListeningPlayerHandle,
 } from './ListeningPlayer';
+import { ResizableSplitPane } from './ResizableSplitPane';
+import { VocabEndQuiz } from './VocabEndQuiz';
 
 interface ExamRoomProps {
   unit: UnitPack;
@@ -85,12 +91,28 @@ interface ExamRoomProps {
 
 const DraggableOptionChip: React.FC<{
   id: string;
+  unitId: string;
   option: UnitQuestionOption;
+  spans: HighlightSpan[];
+  hideHighlights: boolean;
+  onChangeSpans: (updater: (prev: HighlightSpan[]) => HighlightSpan[]) => void;
+  onSaveSrs: (phrase: string, context: string, note?: string) => void;
   isUsed: boolean;
   isClickableTarget: boolean;
   disabled: boolean;
   onClick: () => void;
-}> = ({ id, option, isUsed, isClickableTarget, disabled, onClick }) => {
+}> = ({
+  id,
+  option,
+  spans,
+  hideHighlights,
+  onChangeSpans,
+  onSaveSrs,
+  isUsed,
+  isClickableTarget,
+  disabled,
+  onClick,
+}) => {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id,
     disabled,
@@ -103,15 +125,18 @@ const DraggableOptionChip: React.FC<{
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      onClick={() => !disabled && onClick()}
+      onClick={() => {
+        if (window.getSelection()?.toString().trim()) return;
+        if (!disabled) onClick();
+      }}
       className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm transition-all ${
         disabled ? 'cursor-default opacity-60' : 'cursor-grab active:cursor-grabbing'
       } ${isDragging ? 'opacity-30' : ''} ${
         isClickableTarget
-          ? 'border-rose-500 ring-2 ring-rose-500/20'
+          ? 'border-[#4F46E5] ring-2 ring-indigo-500/20'
           : isUsed
             ? 'opacity-45'
-            : 'hover:border-rose-400/60'
+            : 'hover:border-indigo-400/60'
       }`}
       style={{
         backgroundColor: 'var(--exam-bg)',
@@ -119,10 +144,20 @@ const DraggableOptionChip: React.FC<{
       }}
     >
       <GripVertical className="mt-0.5 h-4 w-4 shrink-0 opacity-40" />
-      <span className="font-mono text-xs font-bold text-rose-500">
+      <span className="font-mono text-xs font-bold text-[#4F46E5]">
         {option.key}
       </span>
-      <span className="kr-text text-sm leading-snug">{option.text}</span>
+      <span className="kr-text text-sm leading-snug">
+        <HighlightableText
+          sentenceId={id}
+          text={option.text}
+          spans={spans}
+          hideHighlights={hideHighlights}
+          isSpotlight={false}
+          onChangeSpans={onChangeSpans}
+          onSaveSrs={onSaveSrs}
+        />
+      </span>
     </motion.div>
   );
 };
@@ -164,9 +199,9 @@ const CrossPaneSlotBox: React.FC<{
           : isSubmittedWrong
             ? 'border-rose-500 bg-rose-500/10'
             : isOver || isSelected
-              ? 'border-rose-500 bg-rose-500/10 shadow-[0_0_0_3px_rgba(244,63,94,0.16)]'
+              ? 'border-[#4F46E5] bg-indigo-500/10 shadow-[0_0_0_3px_rgba(79,70,229,0.16)]'
               : placedOption
-                ? 'border-indigo-500/60 bg-indigo-500/8'
+                ? 'border-indigo-400 bg-indigo-500/8'
                 : 'border-dashed opacity-85 hover:opacity-100'
       }`}
       style={
@@ -194,8 +229,8 @@ const CrossPaneSlotBox: React.FC<{
               isLockedCorrect
                 ? 'bg-emerald-500 text-white'
                 : isSelected
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-zinc-900 text-white dark:bg-zinc-700'
+                  ? 'bg-[#4F46E5] text-white'
+                  : 'bg-slate-800 text-white'
             }`}
           >
             {label}
@@ -206,7 +241,7 @@ const CrossPaneSlotBox: React.FC<{
               animate={{ opacity: 1, y: 0 }}
               className="kr-text text-sm font-semibold"
             >
-              <span className="mr-1.5 font-mono text-rose-500">
+              <span className="mr-1.5 font-mono text-[#4F46E5]">
                 ({placedOption.key})
               </span>
               {placedOption.text}
@@ -229,7 +264,7 @@ const CrossPaneSlotBox: React.FC<{
         ) : (
           <Sparkles
             className={`h-4 w-4 shrink-0 ${
-              isSelected ? 'text-rose-500' : 'opacity-30'
+              isSelected ? 'text-[#4F46E5]' : 'opacity-30'
             }`}
           />
         )}
@@ -279,13 +314,13 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   const [activeTranscriptId, setActiveTranscriptId] = useState<string | null>(
     null,
   );
-  // Listening Left Pane tabs: Note & Fill vs Bilingual Transcript
   const [listeningLeftTab, setListeningLeftTab] = useState<'notes' | 'transcript'>(
     progress?.submitted ? 'transcript' : 'notes',
   );
   const [showVnTranslation, setShowVnTranslation] = useState(true);
   const [shadowingCloze, setShadowingCloze] = useState(false);
   const [revealedClozeIds, setRevealedClozeIds] = useState<string[]>([]);
+  const [vocabQuizOpen, setVocabQuizOpen] = useState(false);
 
   const totalCountdownSec = unit.isMockExam ? unit.estimatedMinutes * 60 : 0;
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -339,6 +374,24 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     [unit.questions],
   );
   const sharedCrossPaneOptions = crossPaneQuestions[0]?.options ?? [];
+
+  const sentenceLookup = useMemo(() => {
+    const map: Record<string, string> = {};
+    unit.paragraphs?.forEach((p) => {
+      p.sentences.forEach((s) => {
+        map[s.id] = s.text;
+      });
+    });
+    return map;
+  }, [unit.paragraphs]);
+
+  const transcriptLookup = useMemo(() => {
+    const map: Record<string, TranscriptLine> = {};
+    unit.transcript?.forEach((t) => {
+      map[t.id] = t;
+    });
+    return map;
+  }, [unit.transcript]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -413,6 +466,8 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   };
 
   const handleSelectOption = (questionId: string, optionKey: string) => {
+    // Crucial: if user dragged to highlight text inside an option, do NOT select it!
+    if (window.getSelection()?.toString().trim()) return;
     if (submitted || lockedCorrectIds.includes(questionId)) return;
     const next = { ...answers, [questionId]: optionKey };
     setAnswers(next);
@@ -430,6 +485,9 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     setSelectedSlotId(null);
     if (unit.skill === 'listening') {
       setListeningLeftTab('transcript');
+    }
+    if (scorePercent >= 80) {
+      launchConfetti();
     }
 
     onSaveProgress(unit.id, (prev) => ({
@@ -536,6 +594,650 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
       ? Math.max(0, totalCountdownSec - elapsedSec)
       : elapsedSec;
 
+  const leftPaneNode =
+    unit.skill === 'reading' && unit.paragraphs ? (
+      <div className="space-y-6">
+        <div
+          className="border-b pb-4"
+          style={{ borderColor: 'var(--exam-border)' }}
+        >
+          <h2 className="kr-text text-lg font-bold">{unit.titleKr}</h2>
+          <p className="text-xs" style={{ color: 'var(--exam-muted)' }}>
+            Bôi đen bất kỳ chữ nào ở cả bài đọc, đề câu hỏi hay phương án đáp án để Highlight 2 tầng 0px giật chữ · Kéo thanh giữa để chỉnh độ rộng.
+          </p>
+        </div>
+
+        {unit.paragraphs.map((para) => {
+          const slotQ = para.slotBefore
+            ? slotToQuestion[para.slotBefore.slotId]
+            : undefined;
+          const placedKey = slotQ ? answers[slotQ.id] : undefined;
+          const placedOption = slotQ?.options.find((o) => o.key === placedKey);
+          const isLocked = slotQ ? lockedCorrectIds.includes(slotQ.id) : false;
+          const isWrong =
+            Boolean(slotQ) && submitted && placedKey !== slotQ?.correctKey;
+
+          return (
+            <div key={para.id} className="space-y-2">
+              {para.slotBefore && (
+                <CrossPaneSlotBox
+                  slotId={para.slotBefore.slotId}
+                  label={para.slotBefore.label}
+                  placedOption={placedOption}
+                  isSelected={selectedSlotId === para.slotBefore.slotId}
+                  isLockedCorrect={
+                    isLocked ||
+                    (submitted &&
+                      Boolean(slotQ) &&
+                      placedKey === slotQ?.correctKey)
+                  }
+                  isSubmittedWrong={isWrong}
+                  onClickSlot={() => handleSlotClick(para.slotBefore!.slotId)}
+                />
+              )}
+
+              <p className="kr-text text-[16px] leading-[1.95] sm:text-[17px]">
+                {para.sentences.map((sent) => {
+                  const key = `${unit.id}::${sent.id}`;
+                  return (
+                    <HighlightableText
+                      key={sent.id}
+                      sentenceId={sent.id}
+                      text={sent.text}
+                      spans={highlightsMap[key] ?? []}
+                      hideHighlights={hideHighlights}
+                      isSpotlight={spotlightSentenceId === sent.id}
+                      onChangeSpans={(updater) =>
+                        onUpdateSentenceHighlights(unit.id, sent.id, updater)
+                      }
+                      onSaveSrs={handleSaveSrsWithToast}
+                      sentenceRef={(el) => {
+                        sentenceRefs.current[sent.id] = el;
+                      }}
+                    />
+                  );
+                })}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    ) : (
+      <div className="space-y-5">
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
+          style={{ borderColor: 'var(--exam-border)' }}
+        >
+          <div
+            className="inline-flex rounded-xl border p-1 text-xs font-semibold"
+            style={{ borderColor: 'var(--exam-border)' }}
+          >
+            <button
+              id="listening-tab-notes"
+              type="button"
+              onClick={() => setListeningLeftTab('notes')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
+                listeningLeftTab === 'notes'
+                  ? 'bg-[#4F46E5] text-white'
+                  : 'opacity-70 hover:opacity-100'
+              }`}
+            >
+              <NotebookPen className="h-3.5 w-3.5" />
+              Phiếu Ghi chú & Sơ đồ nghe
+            </button>
+            <button
+              id="listening-tab-transcript"
+              type="button"
+              onClick={() => setListeningLeftTab('transcript')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
+                listeningLeftTab === 'transcript'
+                  ? 'bg-[#4F46E5] text-white'
+                  : 'opacity-70 hover:opacity-100'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Lời thoại song ngữ (Transcript)
+            </button>
+          </div>
+
+          {listeningLeftTab === 'transcript' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowVnTranslation((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                  showVnTranslation
+                    ? 'border-[#4F46E5] text-[#4F46E5]'
+                    : 'opacity-70'
+                }`}
+                style={
+                  !showVnTranslation
+                    ? { borderColor: 'var(--exam-border)' }
+                    : undefined
+                }
+              >
+                <Languages className="h-3 w-3" />
+                Dịch Việt
+              </button>
+              <button
+                id="btn-toggle-shadowing-cloze"
+                type="button"
+                onClick={() => {
+                  setShadowingCloze((v) => !v);
+                  setRevealedClozeIds([]);
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                  shadowingCloze
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-600'
+                    : 'opacity-70'
+                }`}
+                style={
+                  !shadowingCloze
+                    ? { borderColor: 'var(--exam-border)' }
+                    : undefined
+                }
+              >
+                <Mic className="h-3 w-3" />
+                Shadowing / Che từ khóa
+              </button>
+            </div>
+          )}
+        </div>
+
+        {listeningLeftTab === 'notes' ? (
+          <div className="space-y-5">
+            {unit.noteSlots && unit.noteSlots.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold tracking-wider uppercase opacity-70">
+                  Sơ đồ điền thông tin nghe được (Kéo thả / Chạm đặt)
+                </h3>
+                {unit.noteSlots.map((slot) => {
+                  const slotQ = slotToQuestion[slot.slotId];
+                  const placedKey = slotQ ? answers[slotQ.id] : undefined;
+                  const placedOption = slotQ?.options.find(
+                    (o) => o.key === placedKey,
+                  );
+                  const isLocked = slotQ
+                    ? lockedCorrectIds.includes(slotQ.id)
+                    : false;
+                  const isWrong =
+                    Boolean(slotQ) &&
+                    submitted &&
+                    placedKey !== slotQ?.correctKey;
+
+                  return (
+                    <CrossPaneSlotBox
+                      key={slot.slotId}
+                      slotId={slot.slotId}
+                      label={slot.label}
+                      promptLabel={slot.promptLabel}
+                      placedOption={placedOption}
+                      isSelected={selectedSlotId === slot.slotId}
+                      isLockedCorrect={
+                        isLocked ||
+                        (submitted &&
+                          Boolean(slotQ) &&
+                          placedKey === slotQ?.correctKey)
+                      }
+                      isSubmittedWrong={isWrong}
+                      onClickSlot={() => handleSlotClick(slot.slotId)}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label
+                htmlFor="listening-scratchpad"
+                className="block text-xs font-bold tracking-wider uppercase opacity-70"
+              >
+                Phiếu ghi chú nhanh trong lúc nghe (Tự động lưu)
+              </label>
+              <textarea
+                id="listening-scratchpad"
+                rows={7}
+                value={scratchpad}
+                onChange={(e) => {
+                  setScratchpad(e.target.value);
+                  persistProgress(
+                    answers,
+                    submitted,
+                    lockedCorrectIds,
+                    e.target.value,
+                  );
+                }}
+                placeholder="Ghi nhanh từ khóa, thời gian, địa điểm hoặc số liệu bạn nghe được..."
+                className="kr-text w-full rounded-2xl border p-4 text-sm leading-relaxed focus:border-[#4F46E5] focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--exam-surface)',
+                  borderColor: 'var(--exam-border)',
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs" style={{ color: 'var(--exam-muted)' }}>
+              Mẹo: Bôi đen trực tiếp trên từng câu thoại để Highlight 2 tầng hoặc bấm <strong>+ Lưu SRS</strong>.
+            </p>
+            {(unit.transcript ?? []).map((line) => {
+              const isActive = activeTranscriptId === line.id;
+              const key = `${unit.id}::${line.id}`;
+              const isClozeHidden =
+                shadowingCloze &&
+                Boolean(line.clozeKeyword) &&
+                !revealedClozeIds.includes(line.id);
+
+              return (
+                <div
+                  key={line.id}
+                  ref={(el) => {
+                    transcriptRefs.current[line.id] = el;
+                  }}
+                  className={`rounded-2xl border p-4 transition-all ${
+                    isActive
+                      ? 'border-[#4F46E5] bg-indigo-500/10 shadow-[0_0_0_2px_rgba(79,70,229,0.2)]'
+                      : ''
+                  }`}
+                  style={
+                    !isActive
+                      ? {
+                          borderColor: 'var(--exam-border)',
+                          backgroundColor: 'var(--exam-surface)',
+                        }
+                      : undefined
+                  }
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="kr-text rounded-md bg-indigo-500/15 px-2 py-0.5 text-xs font-bold text-[#4F46E5]">
+                      {line.speaker}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        jumpToListeningEvidence({
+                          startSec: line.startSec,
+                          endSec: line.endSec,
+                          transcriptId: line.id,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 font-mono text-[11px] opacity-70 hover:text-[#4F46E5] hover:opacity-100"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      00:{String(line.startSec).padStart(2, '0')}–00:
+                      {String(line.endSec).padStart(2, '0')}
+                    </button>
+                  </div>
+
+                  {isClozeHidden && line.clozeKeyword ? (
+                    <p className="kr-text text-sm leading-7 font-medium">
+                      {line.kr.split(line.clozeKeyword).map((part, pIdx, arr) => (
+                        <React.Fragment key={pIdx}>
+                          {part}
+                          {pIdx < arr.length - 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedClozeIds((prev) => [...prev, line.id])
+                              }
+                              className="mx-1 inline-block rounded bg-amber-500/25 px-2 py-0.5 text-xs font-bold text-amber-700 hover:bg-amber-500/35"
+                            >
+                              [ ____ · bấm xem ]
+                            </button>
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </p>
+                  ) : (
+                    <p className="kr-text text-sm leading-7 font-medium">
+                      <HighlightableText
+                        sentenceId={line.id}
+                        text={line.kr}
+                        spans={highlightsMap[key] ?? []}
+                        hideHighlights={hideHighlights}
+                        isSpotlight={isActive}
+                        onChangeSpans={(updater) =>
+                          onUpdateSentenceHighlights(unit.id, line.id, updater)
+                        }
+                        onSaveSrs={handleSaveSrsWithToast}
+                      />
+                    </p>
+                  )}
+
+                  {showVnTranslation && (
+                    <p
+                      className="mt-1.5 text-xs leading-relaxed"
+                      style={{ color: 'var(--exam-muted)' }}
+                    >
+                      {line.vn}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+
+  const rightPaneNode = (
+    <div className="space-y-5">
+      {submitted && (
+        <div
+          className="space-y-3 rounded-2xl border border-indigo-200 p-4"
+          style={{ backgroundColor: 'var(--exam-surface)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[11px] font-bold tracking-wider text-[#4F46E5] uppercase">
+                Kết quả bài làm
+              </div>
+              <div className="mt-0.5 text-2xl font-extrabold">
+                {correctCount} / {unit.questions.length} câu đúng (
+                {Math.round(
+                  (correctCount / Math.max(unit.questions.length, 1)) * 100,
+                )}
+                %)
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {wrongCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRetryWrong}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Làm lại {wrongCount} câu sai
+                </button>
+              )}
+              <button
+                id="btn-open-vocab-quiz"
+                type="button"
+                onClick={() => setVocabQuizOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#4338CA]"
+              >
+                <Target className="h-3.5 w-3.5" />
+                🎯 Làm Quiz Từ vựng Chốt bài
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cross-Pane Option Bank with Universal Highlighting */}
+      {sharedCrossPaneOptions.length > 0 && (
+        <div
+          className="space-y-2.5 rounded-2xl border p-4"
+          style={{
+            borderColor: 'var(--exam-border)',
+            backgroundColor: 'var(--exam-surface)',
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold tracking-wider uppercase opacity-75">
+              {unit.skill === 'reading'
+                ? 'Kho thẻ tiêu đề (Kéo thả / Chạm đặt)'
+                : 'Kho thẻ thông tin nghe (Kéo sang cột trái)'}
+            </span>
+            {selectedSlotId && (
+              <span className="rounded-full bg-[#4F46E5] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                Đang chọn ô [{slotToQuestion[selectedSlotId]?.number}]
+              </span>
+            )}
+          </div>
+          <div className="space-y-2">
+            {sharedCrossPaneOptions.map((opt) => {
+              const chipScopeId = `chip-${opt.key}`;
+              return (
+                <DraggableOptionChip
+                  key={opt.key}
+                  id={`drag-opt-${opt.key}`}
+                  unitId={unit.id}
+                  option={opt}
+                  spans={highlightsMap[`${unit.id}::${chipScopeId}`] ?? []}
+                  hideHighlights={hideHighlights}
+                  onChangeSpans={(u) =>
+                    onUpdateSentenceHighlights(unit.id, chipScopeId, u)
+                  }
+                  onSaveSrs={handleSaveSrsWithToast}
+                  isUsed={usedCrossPaneKeys.has(opt.key)}
+                  isClickableTarget={Boolean(selectedSlotId)}
+                  disabled={submitted}
+                  onClick={() => handleOptionChipClick(opt.key)}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Questions with Universal Highlighting on Prompts + Options + 4-Layer Explanations */}
+      <div className="space-y-4">
+        {unit.questions.map((q) => {
+          const chosen = answers[q.id];
+          const isLocked = lockedCorrectIds.includes(q.id);
+          const isCorrect = chosen === q.correctKey;
+          const promptScopeId = `${q.id}-prompt`;
+          const promptVnScopeId = `${q.id}-promptVn`;
+
+          const evidenceKr = q.evidenceSentenceId
+            ? sentenceLookup[q.evidenceSentenceId]
+            : q.evidenceAudio
+              ? transcriptLookup[q.evidenceAudio.transcriptId]?.kr
+              : undefined;
+          const evidenceVn = q.evidenceAudio
+            ? transcriptLookup[q.evidenceAudio.transcriptId]?.vn
+            : undefined;
+
+          return (
+            <div
+              key={q.id}
+              className={`rounded-2xl border p-4 transition-colors ${
+                isLocked
+                  ? 'border-emerald-500/60 bg-emerald-500/5'
+                  : submitted
+                    ? isCorrect
+                      ? 'border-emerald-500/60 bg-emerald-500/5'
+                      : 'border-rose-500/60 bg-rose-500/5'
+                    : ''
+              }`}
+              style={
+                !isLocked && !submitted
+                  ? {
+                      borderColor: 'var(--exam-border)',
+                      backgroundColor: 'var(--exam-surface)',
+                    }
+                  : undefined
+              }
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 min-w-6 items-center justify-center rounded-md bg-[#4F46E5] px-1.5 text-xs font-bold text-white">
+                    {q.number}
+                  </span>
+                  <span className="text-[11px] font-semibold uppercase opacity-60">
+                    {q.type === 'cross_pane_match'
+                      ? 'Kéo thả xuyên cột'
+                      : q.type === 'ox'
+                        ? 'Đúng / Sai (O·X)'
+                        : 'Trắc nghiệm'}
+                  </span>
+                </div>
+
+                {(isLocked || (submitted && isCorrect)) && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Đúng
+                  </span>
+                )}
+                {submitted && !isCorrect && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
+                    <XCircle className="h-4 w-4" />
+                    Sai
+                  </span>
+                )}
+              </div>
+
+              <p className="kr-text mt-2.5 text-sm leading-relaxed font-semibold">
+                <HighlightableText
+                  sentenceId={promptScopeId}
+                  text={q.promptKr}
+                  spans={highlightsMap[`${unit.id}::${promptScopeId}`] ?? []}
+                  hideHighlights={hideHighlights}
+                  isSpotlight={false}
+                  onChangeSpans={(u) =>
+                    onUpdateSentenceHighlights(unit.id, promptScopeId, u)
+                  }
+                  onSaveSrs={handleSaveSrsWithToast}
+                />
+              </p>
+
+              {q.promptVn && (
+                <p className="mt-1 text-xs" style={{ color: 'var(--exam-muted)' }}>
+                  <HighlightableText
+                    sentenceId={promptVnScopeId}
+                    text={q.promptVn}
+                    spans={highlightsMap[`${unit.id}::${promptVnScopeId}`] ?? []}
+                    hideHighlights={hideHighlights}
+                    isSpotlight={false}
+                    onChangeSpans={(u) =>
+                      onUpdateSentenceHighlights(unit.id, promptVnScopeId, u)
+                    }
+                    onSaveSrs={handleSaveSrsWithToast}
+                  />
+                </p>
+              )}
+
+              {q.type !== 'cross_pane_match' ? (
+                <div className="mt-3 space-y-2">
+                  {q.options.map((opt) => {
+                    const selected = chosen === opt.key;
+                    const isRightOpt = submitted && opt.key === q.correctKey;
+                    const isWrongChosen =
+                      submitted && selected && opt.key !== q.correctKey;
+                    const optScopeId = `${q.id}-opt-${opt.key}`;
+
+                    return (
+                      <div
+                        key={opt.key}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleSelectOption(q.id, opt.key)}
+                        className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-all ${
+                          isRightOpt
+                            ? 'border-emerald-500 bg-emerald-500/15 font-semibold'
+                            : isWrongChosen
+                              ? 'border-rose-500 bg-rose-500/15'
+                              : selected
+                                ? 'border-[#4F46E5] bg-indigo-500/10 font-semibold'
+                                : 'hover:border-indigo-400/50'
+                        }`}
+                        style={
+                          !isRightOpt && !isWrongChosen && !selected
+                            ? {
+                                borderColor: 'var(--exam-border)',
+                                backgroundColor: 'var(--exam-bg)',
+                              }
+                            : undefined
+                        }
+                      >
+                        <span
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                            selected
+                              ? 'bg-[#4F46E5] text-white'
+                              : 'border opacity-70'
+                          }`}
+                        >
+                          {opt.key}
+                        </span>
+                        <span className="kr-text leading-snug">
+                          <HighlightableText
+                            sentenceId={optScopeId}
+                            text={opt.text}
+                            spans={highlightsMap[`${unit.id}::${optScopeId}`] ?? []}
+                            hideHighlights={hideHighlights}
+                            isSpotlight={false}
+                            onChangeSpans={(u) =>
+                              onUpdateSentenceHighlights(unit.id, optScopeId, u)
+                            }
+                            onSaveSrs={handleSaveSrsWithToast}
+                          />
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className="mt-3 text-xs"
+                  style={{ color: 'var(--exam-muted)' }}
+                >
+                  Đang đặt vào ô [{q.number}]:{' '}
+                  <strong className="kr-text text-[#4F46E5]">
+                    {chosen ? `(${chosen})` : 'Chưa đặt'}
+                  </strong>
+                </div>
+              )}
+
+              {submitted && (
+                <DetailedExplanationBox
+                  correctKey={q.correctKey}
+                  explanation={buildFourLayerExplanation({
+                    question: q,
+                    unitNumber: unit.unitNumber,
+                    evidenceKr,
+                    evidenceVn,
+                  })}
+                  onSaveSrs={handleSaveSrsWithToast}
+                  onJumpReadingEvidence={
+                    unit.skill === 'reading' && q.evidenceSentenceId
+                      ? () => jumpToReadingEvidence(q.evidenceSentenceId)
+                      : undefined
+                  }
+                  onJumpListeningEvidence={
+                    unit.skill === 'listening' && q.evidenceAudio
+                      ? () => jumpToListeningEvidence(q.evidenceAudio)
+                      : undefined
+                  }
+                  listeningRangeLabel={
+                    q.evidenceAudio
+                      ? `(00:${String(q.evidenceAudio.startSec).padStart(2, '0')}–00:${String(q.evidenceAudio.endSec).padStart(2, '0')})`
+                      : undefined
+                  }
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* End-of-Unit Vocab Mastery Quiz CTA */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200/80 p-4"
+        style={{ backgroundColor: 'var(--exam-surface)' }}
+      >
+        <div className="flex items-center gap-2.5">
+          <Sparkles className="h-5 w-5 text-[#4F46E5]" />
+          <div>
+            <div className="text-xs font-bold">Quiz Từ vựng Chốt bài</div>
+            <div className="text-[11px]" style={{ color: 'var(--exam-muted)' }}>
+              Rèn 3 chế độ (Phản xạ · Nghe chọn từ · Điền ngữ cảnh) — từ sai tự lưu SRS
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setVocabQuizOpen(true)}
+          className="rounded-full bg-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:bg-[#4338CA]"
+        >
+          🎯 Làm Quiz Từ vựng →
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <DndContext
       sensors={sensors}
@@ -557,7 +1259,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
             borderColor: 'var(--exam-border)',
           }}
         >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button
                 id="btn-exit-exam"
@@ -574,17 +1276,18 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               </button>
               <div>
                 <div className="kr-text text-sm font-bold sm:text-base">
-                  {unit.isMockExam ? unit.titleKr : `${unit.unitNumber}과 · ${unit.titleKr}`}
+                  {unit.isMockExam
+                    ? unit.titleKr
+                    : `${unit.unitNumber}과 · ${unit.titleKr}`}
                 </div>
                 <div className="text-[11px]" style={{ color: 'var(--exam-muted)' }}>
                   {unit.level} ·{' '}
-                  {unit.skill === 'reading' ? '읽기 3 (Đọc)' : '듣기 3 (Nghe)'}
+                  {unit.skill === 'reading' ? '읽기 3 (Đọc)' : '듣기 3 (Nghe)'} · Kéo thanh giữa để chỉnh cột
                 </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Eye Toggle: Hide/Show Highlights (available for both Reading & Listening Transcript!) */}
               <button
                 id="btn-toggle-highlights"
                 type="button"
@@ -596,28 +1299,26 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                     ? 'var(--exam-surface)'
                     : 'transparent',
                 }}
-                title="Ẩn / Hiện toàn bộ màu Highlight"
               >
                 {hideHighlights ? (
                   <EyeOff className="h-3.5 w-3.5 text-amber-500" />
                 ) : (
-                  <Eye className="h-3.5 w-3.5 text-rose-500" />
+                  <Eye className="h-3.5 w-3.5 text-[#4F46E5]" />
                 )}
                 <span className="hidden sm:inline">
                   {hideHighlights ? 'Đang ẩn Highlight' : 'Hiện Highlight'}
                 </span>
               </button>
 
-              {/* 3 Real-Exam Themes */}
               <div
                 className="inline-flex items-center rounded-xl border p-0.5 text-[11px] font-semibold"
                 style={{ borderColor: 'var(--exam-border)' }}
               >
                 {(
                   [
-                    { id: 'paper', label: 'Paper Real' },
-                    { id: 'sepia', label: 'Warm Sepia' },
-                    { id: 'slate', label: 'Soft Slate' },
+                    { id: 'paper', label: 'Paper' },
+                    { id: 'sepia', label: 'Sepia' },
+                    { id: 'slate', label: 'Slate' },
                   ] as { id: ExamTheme; label: string }[]
                 ).map((t) => (
                   <button
@@ -627,7 +1328,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                     onClick={() => onChangeTheme(t.id)}
                     className={`rounded-lg px-2.5 py-1 transition-colors ${
                       examTheme === t.id
-                        ? 'bg-indigo-600 text-white'
+                        ? 'bg-[#4F46E5] text-white'
                         : 'opacity-70 hover:opacity-100'
                     }`}
                   >
@@ -636,7 +1337,6 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                 ))}
               </div>
 
-              {/* Timer */}
               <div
                 className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-xs ${
                   totalCountdownSec > 0 && displaySec <= 120
@@ -654,16 +1354,16 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                 {String(displaySec % 60).padStart(2, '0')}
               </div>
 
-              {/* Submit / Retry */}
               {!submitted ? (
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
                   id="btn-submit-unit"
                   type="button"
                   onClick={handleSubmit}
-                  className="rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-indigo-700"
+                  className="rounded-xl bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#4338CA]"
                 >
                   Nộp bài
-                </button>
+                </motion.button>
               ) : (
                 <div className="flex items-center gap-1.5">
                   {wrongCount > 0 && (
@@ -671,7 +1371,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                       id="btn-retry-wrong"
                       type="button"
                       onClick={handleRetryWrong}
-                      className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+                      className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Làm lại {wrongCount} câu sai
@@ -709,609 +1409,38 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           />
         )}
 
-        {/* Split-Pane Exam Workspace */}
-        <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 lg:grid-cols-12">
-          {/* LEFT PANE */}
-          <section
-            className="border-b p-5 sm:p-8 lg:col-span-7 lg:max-h-[calc(100vh-120px)] lg:overflow-y-auto lg:border-r lg:border-b-0"
-            style={{ borderColor: 'var(--exam-border)' }}
-          >
-            {unit.skill === 'reading' && unit.paragraphs ? (
-              <div className="space-y-6">
-                <div
-                  className="border-b pb-4"
-                  style={{ borderColor: 'var(--exam-border)' }}
-                >
-                  <h2 className="kr-text text-lg font-bold">{unit.titleKr}</h2>
-                  <p className="text-xs" style={{ color: 'var(--exam-muted)' }}>
-                    Bôi đen chữ tiếng Hàn bất kỳ để Highlight (bôi đè tự nâng tầng 2), thêm Note hoặc bấm + Lưu SRS.
-                  </p>
-                </div>
-
-                {unit.paragraphs.map((para) => {
-                  const slotQ = para.slotBefore
-                    ? slotToQuestion[para.slotBefore.slotId]
-                    : undefined;
-                  const placedKey = slotQ ? answers[slotQ.id] : undefined;
-                  const placedOption = slotQ?.options.find(
-                    (o) => o.key === placedKey,
-                  );
-                  const isLocked = slotQ
-                    ? lockedCorrectIds.includes(slotQ.id)
-                    : false;
-                  const isWrong =
-                    Boolean(slotQ) &&
-                    submitted &&
-                    placedKey !== slotQ?.correctKey;
-
-                  return (
-                    <div key={para.id} className="space-y-2">
-                      {para.slotBefore && (
-                        <CrossPaneSlotBox
-                          slotId={para.slotBefore.slotId}
-                          label={para.slotBefore.label}
-                          placedOption={placedOption}
-                          isSelected={selectedSlotId === para.slotBefore.slotId}
-                          isLockedCorrect={
-                            isLocked ||
-                            (submitted &&
-                              Boolean(slotQ) &&
-                              placedKey === slotQ?.correctKey)
-                          }
-                          isSubmittedWrong={isWrong}
-                          onClickSlot={() =>
-                            handleSlotClick(para.slotBefore!.slotId)
-                          }
-                        />
-                      )}
-
-                      <p className="kr-text text-[16px] leading-[1.95] sm:text-[17px]">
-                        {para.sentences.map((sent) => {
-                          const key = `${unit.id}::${sent.id}`;
-                          return (
-                            <HighlightableText
-                              key={sent.id}
-                              sentenceId={sent.id}
-                              text={sent.text}
-                              spans={highlightsMap[key] ?? []}
-                              hideHighlights={hideHighlights}
-                              isSpotlight={spotlightSentenceId === sent.id}
-                              onChangeSpans={(updater) =>
-                                onUpdateSentenceHighlights(
-                                  unit.id,
-                                  sent.id,
-                                  updater,
-                                )
-                              }
-                              onSaveSrs={handleSaveSrsWithToast}
-                              sentenceRef={(el) => {
-                                sentenceRefs.current[sent.id] = el;
-                              }}
-                            />
-                          );
-                        })}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              /* INTERACTIVE LISTENING WORKSPACE (2 TABS) */
-              <div className="space-y-5">
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
-                  style={{ borderColor: 'var(--exam-border)' }}
-                >
-                  <div
-                    className="inline-flex rounded-xl border p-1 text-xs font-semibold"
-                    style={{ borderColor: 'var(--exam-border)' }}
-                  >
-                    <button
-                      id="listening-tab-notes"
-                      type="button"
-                      onClick={() => setListeningLeftTab('notes')}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
-                        listeningLeftTab === 'notes'
-                          ? 'bg-indigo-600 text-white'
-                          : 'opacity-70 hover:opacity-100'
-                      }`}
-                    >
-                      <NotebookPen className="h-3.5 w-3.5" />
-                      Phiếu Ghi chú & Sơ đồ nghe
-                    </button>
-                    <button
-                      id="listening-tab-transcript"
-                      type="button"
-                      onClick={() => setListeningLeftTab('transcript')}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
-                        listeningLeftTab === 'transcript'
-                          ? 'bg-indigo-600 text-white'
-                          : 'opacity-70 hover:opacity-100'
-                      }`}
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      Lời thoại song ngữ (Transcript)
-                    </button>
-                  </div>
-
-                  {listeningLeftTab === 'transcript' && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowVnTranslation((v) => !v)}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                          showVnTranslation ? 'border-rose-500 text-rose-500' : 'opacity-70'
-                        }`}
-                        style={!showVnTranslation ? { borderColor: 'var(--exam-border)' } : undefined}
-                      >
-                        <Languages className="h-3 w-3" />
-                        Dịch Việt
-                      </button>
-                      <button
-                        id="btn-toggle-shadowing-cloze"
-                        type="button"
-                        onClick={() => {
-                          setShadowingCloze((v) => !v);
-                          setRevealedClozeIds([]);
-                        }}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                          shadowingCloze
-                            ? 'border-amber-500 bg-amber-500/15 text-amber-600'
-                            : 'opacity-70'
-                        }`}
-                        style={!shadowingCloze ? { borderColor: 'var(--exam-border)' } : undefined}
-                      >
-                        <Mic className="h-3 w-3" />
-                        Shadowing / Che từ khóa
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {listeningLeftTab === 'notes' ? (
-                  <div className="space-y-5">
-                    {unit.noteSlots && unit.noteSlots.length > 0 && (
-                      <div className="space-y-2">
-                        <h3 className="text-xs font-bold tracking-wider uppercase opacity-70">
-                          Sơ đồ điền thông tin nghe được (Kéo thả / Chạm đặt)
-                        </h3>
-                        {unit.noteSlots.map((slot) => {
-                          const slotQ = slotToQuestion[slot.slotId];
-                          const placedKey = slotQ ? answers[slotQ.id] : undefined;
-                          const placedOption = slotQ?.options.find(
-                            (o) => o.key === placedKey,
-                          );
-                          const isLocked = slotQ
-                            ? lockedCorrectIds.includes(slotQ.id)
-                            : false;
-                          const isWrong =
-                            Boolean(slotQ) &&
-                            submitted &&
-                            placedKey !== slotQ?.correctKey;
-
-                          return (
-                            <CrossPaneSlotBox
-                              key={slot.slotId}
-                              slotId={slot.slotId}
-                              label={slot.label}
-                              promptLabel={slot.promptLabel}
-                              placedOption={placedOption}
-                              isSelected={selectedSlotId === slot.slotId}
-                              isLockedCorrect={
-                                isLocked ||
-                                (submitted &&
-                                  Boolean(slotQ) &&
-                                  placedKey === slotQ?.correctKey)
-                              }
-                              isSubmittedWrong={isWrong}
-                              onClickSlot={() => handleSlotClick(slot.slotId)}
-                            />
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Live Listening Scratchpad */}
-                    <div className="space-y-2">
-                      <label
-                        htmlFor="listening-scratchpad"
-                        className="block text-xs font-bold tracking-wider uppercase opacity-70"
-                      >
-                        Phiếu ghi chú nhanh trong lúc nghe (Tự động lưu)
-                      </label>
-                      <textarea
-                        id="listening-scratchpad"
-                        rows={7}
-                        value={scratchpad}
-                        onChange={(e) => {
-                          setScratchpad(e.target.value);
-                          persistProgress(answers, submitted, lockedCorrectIds, e.target.value);
-                        }}
-                        placeholder="Ghi nhanh từ khóa, thời gian, địa điểm hoặc số liệu bạn nghe được..."
-                        className="kr-text w-full rounded-2xl border p-4 text-sm leading-relaxed focus:border-rose-500 focus:outline-none"
-                        style={{
-                          backgroundColor: 'var(--exam-surface)',
-                          borderColor: 'var(--exam-border)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  /* TAB 2: BILINGUAL TRANSCRIPT + SHADOWING CLOZE + 2-TIER HIGHLIGHT */
-                  <div className="space-y-3">
-                    <p className="text-xs" style={{ color: 'var(--exam-muted)' }}>
-                      Mẹo: Bạn có thể bôi đen trực tiếp trên từng câu thoại để Highlight 2 tầng hoặc bấm <strong>+ Lưu SRS</strong>.
-                    </p>
-                    {(unit.transcript ?? []).map((line) => {
-                      const isActive = activeTranscriptId === line.id;
-                      const key = `${unit.id}::${line.id}`;
-                      const isClozeHidden =
-                        shadowingCloze &&
-                        Boolean(line.clozeKeyword) &&
-                        !revealedClozeIds.includes(line.id);
-
-                      return (
-                        <div
-                          key={line.id}
-                          ref={(el) => {
-                            transcriptRefs.current[line.id] = el;
-                          }}
-                          className={`rounded-2xl border p-4 transition-all ${
-                            isActive
-                              ? 'border-rose-500 bg-rose-500/10 shadow-[0_0_0_2px_rgba(244,63,94,0.2)]'
-                              : ''
-                          }`}
-                          style={
-                            !isActive
-                              ? {
-                                  borderColor: 'var(--exam-border)',
-                                  backgroundColor: 'var(--exam-surface)',
-                                }
-                              : undefined
-                          }
-                        >
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <span className="kr-text rounded-md bg-indigo-600/15 px-2 py-0.5 text-xs font-bold text-rose-500">
-                              {line.speaker}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                jumpToListeningEvidence({
-                                  startSec: line.startSec,
-                                  endSec: line.endSec,
-                                  transcriptId: line.id,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 font-mono text-[11px] opacity-70 hover:text-rose-500 hover:opacity-100"
-                            >
-                              <Play className="h-3 w-3 fill-current" />
-                              00:{String(line.startSec).padStart(2, '0')}–00:
-                              {String(line.endSec).padStart(2, '0')}
-                            </button>
-                          </div>
-
-                          {isClozeHidden && line.clozeKeyword ? (
-                            <p className="kr-text text-sm leading-7 font-medium">
-                              {line.kr.split(line.clozeKeyword).map((part, pIdx, arr) => (
-                                <React.Fragment key={pIdx}>
-                                  {part}
-                                  {pIdx < arr.length - 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setRevealedClozeIds((prev) => [...prev, line.id])
-                                      }
-                                      className="mx-1 inline-block rounded bg-amber-500/25 px-2 py-0.5 text-xs font-bold text-amber-600 hover:bg-amber-500/35 dark:text-amber-300"
-                                      title="Bấm để mở từ khóa"
-                                    >
-                                      [ ____ · bấm xem ]
-                                    </button>
-                                  )}
-                                </React.Fragment>
-                              ))}
-                            </p>
-                          ) : (
-                            <p className="kr-text text-sm leading-7 font-medium">
-                              <HighlightableText
-                                sentenceId={line.id}
-                                text={line.kr}
-                                spans={highlightsMap[key] ?? []}
-                                hideHighlights={hideHighlights}
-                                isSpotlight={isActive}
-                                onChangeSpans={(updater) =>
-                                  onUpdateSentenceHighlights(
-                                    unit.id,
-                                    line.id,
-                                    updater,
-                                  )
-                                }
-                                onSaveSrs={handleSaveSrsWithToast}
-                              />
-                            </p>
-                          )}
-
-                          {showVnTranslation && (
-                            <p
-                              className="mt-1.5 text-xs leading-relaxed"
-                              style={{ color: 'var(--exam-muted)' }}
-                            >
-                              {line.vn}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-
-          {/* RIGHT PANE: Questions & Cross-Pane Bank */}
-          <section className="space-y-6 p-5 sm:p-7 lg:col-span-5 lg:max-h-[calc(100vh-120px)] lg:overflow-y-auto">
-            {submitted && (
-              <div
-                className="rounded-2xl border p-4"
-                style={{
-                  borderColor: 'var(--exam-border)',
-                  backgroundColor: 'var(--exam-surface)',
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold uppercase opacity-65">
-                      Kết quả bài làm
-                    </div>
-                    <div className="mt-1 text-2xl font-extrabold text-rose-500">
-                      {correctCount} / {unit.questions.length} câu đúng (
-                      {Math.round(
-                        (correctCount / Math.max(unit.questions.length, 1)) * 100,
-                      )}
-                      %)
-                    </div>
-                  </div>
-                  {wrongCount === 0 ? (
-                    <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-500">
-                      Hoàn hảo 100%!
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleRetryWrong}
-                      className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-400"
-                    >
-                      Làm lại câu sai
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Cross-Pane Option Bank */}
-            {sharedCrossPaneOptions.length > 0 && (
-              <div
-                className="space-y-2.5 rounded-2xl border p-4"
-                style={{
-                  borderColor: 'var(--exam-border)',
-                  backgroundColor: 'var(--exam-surface)',
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold tracking-wider uppercase opacity-75">
-                    {unit.skill === 'reading'
-                      ? 'Kho thẻ tiêu đề (Kéo thả / Chạm đặt)'
-                      : 'Kho thẻ thông tin nghe (Kéo sang cột trái)'}
-                  </span>
-                  {selectedSlotId && (
-                    <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                      Đang chọn ô [{slotToQuestion[selectedSlotId]?.number}]
-                    </span>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  {sharedCrossPaneOptions.map((opt) => (
-                    <DraggableOptionChip
-                      key={opt.key}
-                      id={`drag-opt-${opt.key}`}
-                      option={opt}
-                      isUsed={usedCrossPaneKeys.has(opt.key)}
-                      isClickableTarget={Boolean(selectedSlotId)}
-                      disabled={submitted}
-                      onClick={() => handleOptionChipClick(opt.key)}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Questions */}
-            <div className="space-y-4">
-              {unit.questions.map((q) => {
-                const chosen = answers[q.id];
-                const isLocked = lockedCorrectIds.includes(q.id);
-                const isCorrect = chosen === q.correctKey;
-
-                return (
-                  <div
-                    key={q.id}
-                    className={`rounded-2xl border p-4 transition-colors ${
-                      isLocked
-                        ? 'border-emerald-500/60 bg-emerald-500/5'
-                        : submitted
-                          ? isCorrect
-                            ? 'border-emerald-500/60 bg-emerald-500/5'
-                            : 'border-rose-500/60 bg-rose-500/5'
-                          : ''
-                    }`}
-                    style={
-                      !isLocked && !submitted
-                        ? {
-                            borderColor: 'var(--exam-border)',
-                            backgroundColor: 'var(--exam-surface)',
-                          }
-                        : undefined
-                    }
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-6 min-w-6 items-center justify-center rounded-md bg-indigo-600 px-1.5 text-xs font-bold text-white">
-                          {q.number}
-                        </span>
-                        <span className="text-[11px] font-semibold uppercase opacity-60">
-                          {q.type === 'cross_pane_match'
-                            ? 'Kéo thả xuyên cột'
-                            : q.type === 'ox'
-                              ? 'Đúng / Sai (O·X)'
-                              : 'Trắc nghiệm'}
-                        </span>
-                      </div>
-
-                      {(isLocked || (submitted && isCorrect)) && (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-500">
-                          <CheckCircle2 className="h-4 w-4" />
-                          Đúng
-                        </span>
-                      )}
-                      {submitted && !isCorrect && (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-500">
-                          <XCircle className="h-4 w-4" />
-                          Sai
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="kr-text mt-2.5 text-sm leading-relaxed font-semibold">
-                      {q.promptKr}
-                    </p>
-                    {q.promptVn && (
-                      <p
-                        className="mt-1 text-xs"
-                        style={{ color: 'var(--exam-muted)' }}
-                      >
-                        {q.promptVn}
-                      </p>
-                    )}
-
-                    {q.type !== 'cross_pane_match' ? (
-                      <div className="mt-3 space-y-2">
-                        {q.options.map((opt) => {
-                          const selected = chosen === opt.key;
-                          const isRightOpt = submitted && opt.key === q.correctKey;
-                          const isWrongChosen =
-                            submitted && selected && opt.key !== q.correctKey;
-
-                          return (
-                            <button
-                              key={opt.key}
-                              type="button"
-                              disabled={submitted || isLocked}
-                              onClick={() => handleSelectOption(q.id, opt.key)}
-                              className={`flex w-full items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-all ${
-                                isRightOpt
-                                  ? 'border-emerald-500 bg-emerald-500/15 font-semibold'
-                                  : isWrongChosen
-                                    ? 'border-rose-500 bg-rose-500/15'
-                                    : selected
-                                      ? 'border-rose-500 bg-rose-500/10 font-semibold'
-                                      : 'hover:border-rose-400/50'
-                              }`}
-                              style={
-                                !isRightOpt && !isWrongChosen && !selected
-                                  ? {
-                                      borderColor: 'var(--exam-border)',
-                                      backgroundColor: 'var(--exam-bg)',
-                                    }
-                                  : undefined
-                              }
-                            >
-                              <span
-                                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-                                  selected
-                                    ? 'bg-rose-600 text-white'
-                                    : 'border opacity-70'
-                                }`}
-                              >
-                                {opt.key}
-                              </span>
-                              <span className="kr-text leading-snug">{opt.text}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div
-                        className="mt-3 text-xs"
-                        style={{ color: 'var(--exam-muted)' }}
-                      >
-                        Đang đặt vào ô [{q.number}]:{' '}
-                        <strong className="kr-text text-rose-500">
-                          {chosen ? `(${chosen})` : 'Chưa đặt'}
-                        </strong>
-                      </div>
-                    )}
-
-                    {submitted && (
-                      <div
-                        className="mt-3.5 space-y-2.5 border-t pt-3 text-xs"
-                        style={{ borderColor: 'var(--exam-border)' }}
-                      >
-                        <div className="leading-relaxed">
-                          <strong className="text-rose-500">
-                            Đáp án đúng ({q.correctKey}):{' '}
-                          </strong>
-                          {q.explanationVn}
-                        </div>
-
-                        {unit.skill === 'reading' && q.evidenceSentenceId && (
-                          <button
-                            id={`btn-evidence-${q.id}`}
-                            type="button"
-                            onClick={() =>
-                              jumpToReadingEvidence(q.evidenceSentenceId)
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-3 py-1.5 font-semibold text-amber-600 transition-colors hover:bg-amber-500/25 dark:text-amber-400"
-                          >
-                            <Target className="h-3.5 w-3.5" />
-                            Xem đoạn dẫn chứng
-                          </button>
-                        )}
-
-                        {unit.skill === 'listening' && q.evidenceAudio && (
-                          <button
-                            id={`btn-evidence-audio-${q.id}`}
-                            type="button"
-                            onClick={() =>
-                              jumpToListeningEvidence(q.evidenceAudio)
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500/15 px-3 py-1.5 font-semibold text-rose-500 transition-colors hover:bg-rose-500/25"
-                          >
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                            Nghe đoạn dẫn chứng (00:
-                            {String(q.evidenceAudio.startSec).padStart(2, '0')}–00:
-                            {String(q.evidenceAudio.endSec).padStart(2, '0')})
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
+        {/* Resizable Split-Pane Workspace */}
+        <ResizableSplitPane
+          storageKey={`kpeak_split_${unit.skill}_v1`}
+          left={leftPaneNode}
+          right={rightPaneNode}
+          defaultLeftPercent={55}
+        />
 
         <DragOverlay>
           {activeDragData ? (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500 bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-white shadow-2xl">
-              <span className="font-mono text-rose-400">{activeDragData.key}</span>
+            <div className="flex items-center gap-2 rounded-xl border border-[#4F46E5] bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-2xl">
+              <span className="font-mono text-[#4F46E5]">
+                {activeDragData.key}
+              </span>
               <span className="kr-text">{activeDragData.text}</span>
             </div>
           ) : null}
         </DragOverlay>
 
+        <VocabEndQuiz
+          open={vocabQuizOpen}
+          unitNumber={unit.unitNumber}
+          unitTitle={unit.titleKr}
+          onClose={() => setVocabQuizOpen(false)}
+          onAutoAddWrongToSrs={(item: UnitVocabItem) =>
+            onSaveSrs(item.kr, item.exampleKr, item.vn)
+          }
+          onSpeakText={onSpeakText}
+        />
+
         {toast && (
-          <div className="fixed right-5 bottom-5 z-50 rounded-xl border border-rose-500/40 bg-zinc-950/95 px-4 py-3 text-xs font-semibold text-white shadow-2xl backdrop-blur-md">
+          <div className="fixed right-5 bottom-5 z-50 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-2xl">
             {toast}
           </div>
         )}

@@ -33,6 +33,14 @@ export interface UnitQuestionOption {
   text: string;
 }
 
+export interface DetailedExplanation {
+  whyCorrect: string;
+  distractorAnalysis: { key: string; reason: string }[];
+  formulaTip: string;
+  fullTranslation: string;
+  keyPhrases: { kr: string; vn: string; context: string }[];
+}
+
 export interface UnitQuestion {
   id: string;
   number: number;
@@ -43,6 +51,7 @@ export interface UnitQuestion {
   options: UnitQuestionOption[];
   correctKey: string;
   explanationVn: string;
+  detailedExplanation?: DetailedExplanation;
   evidenceSentenceId?: string;
   evidenceAudio?: {
     startSec: number;
@@ -60,14 +69,11 @@ export interface UnitPack {
   skill: 'reading' | 'listening';
   level: string;
   estimatedMinutes: number;
-  // Reading
   paragraphs?: UnitParagraph[];
-  // Listening
-  trackNumber?: number; // 1..160 mapped via audioResolver
+  trackNumber?: number;
   audioFileName?: string;
   noteSlots?: ListeningNoteSlot[];
   transcript?: TranscriptLine[];
-  // Questions
   questions: UnitQuestion[];
 }
 
@@ -85,13 +91,49 @@ export interface GrammarQuestion {
   id: string;
   number: number;
   unitNumber: number;
-  category: 'context' | 'dialogue' | 'error_spot' | 'combine';
+  category: 'context' | 'dialogue' | 'error_spot' | 'combine' | 'cross_pane_match';
+  slotId?: string;
   dialogueA?: string;
   promptKr: string;
   promptVn?: string;
   options: { key: string; text: string }[];
   correctKey: string;
   explanationVn: string;
+  formulaTip?: string;
+  fullTranslation?: string;
+}
+
+export interface GrammarContextBlank {
+  slotId: string;
+  label: string; // e.g., "㉠", "㉡"
+  speaker?: string;
+  beforeKr: string;
+  afterKr: string;
+  vn: string;
+}
+
+export interface GrammarUnitPack {
+  id: string;
+  unitNumber: number; // 1..10 or 0 for MOCK-G3
+  isMockExam?: boolean;
+  code: string; // KH3-G01..KH3-G10 or MOCK-G3
+  titleKr: string;
+  titleVn: string;
+  estimatedMinutes: number;
+  contextTitleKr: string;
+  contextBlanks: GrammarContextBlank[];
+  patterns: GrammarPattern[];
+  questions: GrammarQuestion[];
+}
+
+export interface UnitVocabItem {
+  id: string;
+  unitNumber: number;
+  kr: string;
+  vn: string;
+  pos: string;
+  exampleKr: string;
+  exampleVn: string;
 }
 
 export interface TrackItem {
@@ -125,6 +167,14 @@ export interface SrsCard {
 }
 
 export type ExamTheme = 'paper' | 'sepia' | 'slate';
+
+export type VipTier = 'free' | 'vip_3m' | 'vip_elite';
+
+export interface VipStatus {
+  tier: VipTier;
+  activatedAt?: string;
+  promoCode?: string;
+}
 
 export interface UnitProgress {
   unitId: string;

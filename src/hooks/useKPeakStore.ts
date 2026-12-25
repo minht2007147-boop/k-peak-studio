@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
@@ -34,6 +34,8 @@ import type {
   SrsStatus,
   UnitPack,
   UnitProgress,
+  VipStatus,
+  VipTier,
 } from '../types';
 import { useLocalStorage } from './useLocalStorage';
 
@@ -47,10 +49,17 @@ const STORAGE_KEYS = {
   HISTORY: 'kpeak_history_v2',
   THEME: 'kpeak_exam_theme_v2',
   BOOKMARKED_TRACKS: 'kpeak_bookmarked_tracks_v2',
+  VIP_STATUS: 'kpeak_vip_status_v1',
+  EXAM_GOAL: 'kpeak_exam_goal_v1',
+  STUDIED_DAYS: 'kpeak_studied_days_v1',
 };
 
 function highlightDocId(unitId: string, sentenceId: string): string {
   return `${unitId}__${sentenceId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function getTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function useKPeakStore() {
@@ -80,6 +89,21 @@ export function useKPeakStore() {
     STORAGE_KEYS.BOOKMARKED_TRACKS,
     [],
   );
+  const [vipStatus, setVipStatus] = useLocalStorage<VipStatus>(
+    STORAGE_KEYS.VIP_STATUS,
+    { tier: 'free' },
+  );
+  const [examGoal, setExamGoal] = useLocalStorage<{ date: string; label: string }>(
+    STORAGE_KEYS.EXAM_GOAL,
+    {
+      date: '2027-01-05',
+      label: 'Thi Học phần Kyunghee 3 (Nghe · Đọc · Ngữ pháp)',
+    },
+  );
+  const [studiedDays, setStudiedDays] = useLocalStorage<string[]>(
+    STORAGE_KEYS.STUDIED_DAYS,
+    [getTodayIso()],
+  );
 
   // Firebase Auth & Cloud Sync state
   const [user, setUser] = useState<User | null>(null);
@@ -91,12 +115,12 @@ export function useKPeakStore() {
     null,
   );
 
-  const units: UnitPack[] = (() => {
+  const units: UnitPack[] = useMemo(() => {
     const map = new Map<string, UnitPack>();
     INITIAL_UNITS.forEach((u) => map.set(u.id, u));
     customUnits.forEach((u) => map.set(u.id, u));
     return Array.from(map.values());
-  })();
+  }, [customUnits]);
 
   const [audioMetaMap, setAudioMetaMap] = useState<
     Record<string, StoredAudioMeta>
@@ -131,9 +155,8 @@ export function useKPeakStore() {
 
       setSyncState('syncing');
       const uid = currentUser.uid;
-
-      // Ensure user profile doc exists / stays fresh
       const profileRef = doc(db, 'users', uid);
+
       setDoc(
         profileRef,
         {
@@ -149,7 +172,6 @@ export function useKPeakStore() {
         handleFirestoreError(err, OperationType.WRITE, `users/${uid}`),
       );
 
-      // 1. User profile listener
       unsubs.push(
         onSnapshot(
           profileRef,
@@ -169,12 +191,10 @@ export function useKPeakStore() {
             }
             setSyncState('synced');
           },
-          (err) =>
-            handleFirestoreError(err, OperationType.GET, `users/${uid}`),
+          (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`),
         ),
       );
 
-      // 2. Unit Progress listener
       unsubs.push(
         onSnapshot(
           collection(db, 'users', uid, 'unitProgress'),
@@ -221,7 +241,6 @@ export function useKPeakStore() {
         ),
       );
 
-      // 3. Highlights listener
       unsubs.push(
         onSnapshot(
           collection(db, 'users', uid, 'highlights'),
@@ -248,7 +267,6 @@ export function useKPeakStore() {
         ),
       );
 
-      // 4. SRS Cards listener
       unsubs.push(
         onSnapshot(
           collection(db, 'users', uid, 'srsCards'),
@@ -275,9 +293,7 @@ export function useKPeakStore() {
               });
             });
             remoteCards.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-            if (remoteCards.length > 0) {
-              setSrsCards(remoteCards);
-            }
+            if (remoteCards.length > 0) setSrsCards(remoteCards);
           },
           (err) =>
             handleFirestoreError(
@@ -288,7 +304,6 @@ export function useKPeakStore() {
         ),
       );
 
-      // 5. Attempt History listener
       unsubs.push(
         onSnapshot(
           collection(db, 'users', uid, 'history'),
@@ -312,9 +327,7 @@ export function useKPeakStore() {
               });
             });
             remoteHistory.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-            if (remoteHistory.length > 0) {
-              setHistory(remoteHistory.slice(0, 80));
-            }
+            if (remoteHistory.length > 0) setHistory(remoteHistory.slice(0, 80));
           },
           (err) =>
             handleFirestoreError(
@@ -332,6 +345,59 @@ export function useKPeakStore() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const activateVip = useCallback(
+    (tier: VipTier, promoCode?: string) => {
+      setVipStatus({
+        tier,
+        activatedAt: new Date().toISOString(),
+        promoCode,
+      });
+    },
+    [setVipStatus],
+  );
+
+  const updateExamGoal = useCallback(
+    (date: string, label: string) => {
+      setExamGoal({ date, label });
+    },
+    [setExamGoal],
+  );
+
+  const toggleStudiedDay = useCallback(
+    (isoDate: string) => {
+      setStudiedDays((prev) =>
+        prev.includes(isoDate)
+          ? prev.filter((d) => d !== isoDate)
+          : [...prev, isoDate].sort(),
+      );
+    },
+    [setStudiedDays],
+  );
+
+  const markTodayStudied = useCallback(() => {
+    const today = getTodayIso();
+    setStudiedDays((prev) => (prev.includes(today) ? prev : [...prev, today]));
+  }, [setStudiedDays]);
+
+  const streakCount = useMemo(() => {
+    if (studiedDays.length === 0) return 0;
+    const set = new Set(studiedDays);
+    let count = 0;
+    const cursor = new Date();
+    for (let i = 0; i < 60; i++) {
+      const iso = cursor.toISOString().slice(0, 10);
+      if (set.has(iso)) {
+        count += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      } else if (i === 0) {
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+    return Math.max(count, studiedDays.length > 0 ? 1 : 0);
+  }, [studiedDays]);
 
   const handleSignInGoogle = useCallback(async () => {
     setAuthMessage(null);
@@ -553,9 +619,7 @@ export function useKPeakStore() {
             status: nextCard.status,
             createdAt: nextCard.createdAt,
           };
-          if (nextCard.note) {
-            payload.note = nextCard.note.slice(0, 500);
-          }
+          if (nextCard.note) payload.note = nextCard.note.slice(0, 500);
           setDoc(doc(db, 'users', u.uid, 'srsCards', nextCard.id), payload).catch(
             (err) =>
               handleFirestoreError(
@@ -632,6 +696,7 @@ export function useKPeakStore() {
 
   const recordHistory = useCallback(
     (item: Omit<AttemptHistoryItem, 'id' | 'timestamp'>) => {
+      markTodayStudied();
       const full: AttemptHistoryItem = {
         ...item,
         id: `hist-${Date.now()}`,
@@ -661,7 +726,7 @@ export function useKPeakStore() {
         );
       }
     },
-    [setHistory],
+    [setHistory, markTodayStudied],
   );
 
   const upsertUnitPacks = useCallback(
@@ -697,10 +762,17 @@ export function useKPeakStore() {
     examTheme,
     audioMetaMap,
     bookmarkedTracks,
+    vipStatus,
+    examGoal,
+    studiedDays,
+    streakCount,
     user,
     syncState,
     authMessage,
     standaloneSignInUrl,
+    activateVip,
+    updateExamGoal,
+    toggleStudiedDay,
     handleSignInGoogle,
     handleSignOut,
     setExamTheme,
