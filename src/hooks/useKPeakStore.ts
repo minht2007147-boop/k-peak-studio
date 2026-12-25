@@ -1,0 +1,720 @@
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  setDoc,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { LISTENING_UNITS } from '../data/listeningUnits';
+import { READING_UNITS } from '../data/readingUnits';
+import {
+  bulkImportTrackFiles,
+  deleteAudioEntry,
+  listAllAudioMeta,
+  saveTrackAudio,
+  saveUnitAudio,
+  type StoredAudioMeta,
+} from '../engines/audioIndexedDB';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutUser,
+} from '../firebase';
+import type {
+  AttemptHistoryItem,
+  ExamTheme,
+  HighlightSpan,
+  SrsCard,
+  SrsStatus,
+  UnitPack,
+  UnitProgress,
+} from '../types';
+import { useLocalStorage } from './useLocalStorage';
+
+const INITIAL_UNITS: UnitPack[] = [...READING_UNITS, ...LISTENING_UNITS];
+
+const STORAGE_KEYS = {
+  CUSTOM_UNITS: 'kpeak_custom_units_v2',
+  PROGRESS: 'kpeak_progress_v2',
+  HIGHLIGHTS: 'kpeak_highlights_v2',
+  SRS: 'kpeak_srs_v2',
+  HISTORY: 'kpeak_history_v2',
+  THEME: 'kpeak_exam_theme_v2',
+  BOOKMARKED_TRACKS: 'kpeak_bookmarked_tracks_v2',
+};
+
+function highlightDocId(unitId: string, sentenceId: string): string {
+  return `${unitId}__${sentenceId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+export function useKPeakStore() {
+  const [customUnits, setCustomUnits] = useLocalStorage<UnitPack[]>(
+    STORAGE_KEYS.CUSTOM_UNITS,
+    [],
+  );
+  const [progressMap, setProgressMap] = useLocalStorage<
+    Record<string, UnitProgress>
+  >(STORAGE_KEYS.PROGRESS, {});
+  const [highlightsMap, setHighlightsMap] = useLocalStorage<
+    Record<string, HighlightSpan[]>
+  >(STORAGE_KEYS.HIGHLIGHTS, {});
+  const [srsCards, setSrsCards] = useLocalStorage<SrsCard[]>(
+    STORAGE_KEYS.SRS,
+    [],
+  );
+  const [history, setHistory] = useLocalStorage<AttemptHistoryItem[]>(
+    STORAGE_KEYS.HISTORY,
+    [],
+  );
+  const [examTheme, setExamThemeState] = useLocalStorage<ExamTheme>(
+    STORAGE_KEYS.THEME,
+    'paper',
+  );
+  const [bookmarkedTracks, setBookmarkedTracks] = useLocalStorage<number[]>(
+    STORAGE_KEYS.BOOKMARKED_TRACKS,
+    [],
+  );
+
+  // Firebase Auth & Cloud Sync state
+  const [user, setUser] = useState<User | null>(null);
+  const [syncState, setSyncState] = useState<'guest' | 'syncing' | 'synced'>(
+    'guest',
+  );
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [standaloneSignInUrl, setStandaloneSignInUrl] = useState<string | null>(
+    null,
+  );
+
+  const units: UnitPack[] = (() => {
+    const map = new Map<string, UnitPack>();
+    INITIAL_UNITS.forEach((u) => map.set(u.id, u));
+    customUnits.forEach((u) => map.set(u.id, u));
+    return Array.from(map.values());
+  })();
+
+  const [audioMetaMap, setAudioMetaMap] = useState<
+    Record<string, StoredAudioMeta>
+  >({});
+
+  const refreshAudioMeta = useCallback(async () => {
+    const meta = await listAllAudioMeta();
+    setAudioMetaMap(meta);
+  }, []);
+
+  useEffect(() => {
+    refreshAudioMeta();
+  }, [refreshAudioMeta]);
+
+  // Gate all Firestore real-time listeners strictly inside onAuthStateChanged
+  useEffect(() => {
+    let unsubs: Unsubscribe[] = [];
+
+    const stopListeners = () => {
+      unsubs.forEach((u) => u());
+      unsubs = [];
+    };
+
+    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+      stopListeners();
+      setUser(currentUser);
+
+      if (!currentUser) {
+        setSyncState('guest');
+        return;
+      }
+
+      setSyncState('syncing');
+      const uid = currentUser.uid;
+
+      // Ensure user profile doc exists / stays fresh
+      const profileRef = doc(db, 'users', uid);
+      setDoc(
+        profileRef,
+        {
+          uid,
+          displayName: (currentUser.displayName || 'K-Peak Learner').slice(0, 120),
+          photoURL: (currentUser.photoURL || '').slice(0, 2048),
+          examTheme,
+          bookmarkedTracks: bookmarkedTracks.slice(0, 160),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true },
+      ).catch((err) =>
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}`),
+      );
+
+      // 1. User profile listener
+      unsubs.push(
+        onSnapshot(
+          profileRef,
+          (snap) => {
+            if (snap.exists()) {
+              const data = snap.data();
+              if (
+                data.examTheme === 'paper' ||
+                data.examTheme === 'sepia' ||
+                data.examTheme === 'slate'
+              ) {
+                setExamThemeState(data.examTheme);
+              }
+              if (Array.isArray(data.bookmarkedTracks)) {
+                setBookmarkedTracks(data.bookmarkedTracks as number[]);
+              }
+            }
+            setSyncState('synced');
+          },
+          (err) =>
+            handleFirestoreError(err, OperationType.GET, `users/${uid}`),
+        ),
+      );
+
+      // 2. Unit Progress listener
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'users', uid, 'unitProgress'),
+          (snap) => {
+            if (snap.empty) return;
+            setProgressMap((prev) => {
+              const next = { ...prev };
+              snap.forEach((d) => {
+                const data = d.data();
+                next[d.id] = {
+                  unitId: String(data.unitId || d.id),
+                  status: data.status || 'in_progress',
+                  answers: (data.answers as Record<string, string>) || {},
+                  lockedCorrectIds: Array.isArray(data.lockedCorrectIds)
+                    ? (data.lockedCorrectIds as string[])
+                    : [],
+                  submitted: Boolean(data.submitted),
+                  bestScore:
+                    typeof data.bestScore === 'number'
+                      ? data.bestScore
+                      : undefined,
+                  lastScore:
+                    typeof data.lastScore === 'number'
+                      ? data.lastScore
+                      : undefined,
+                  scratchpadNote:
+                    typeof data.scratchpadNote === 'string'
+                      ? data.scratchpadNote
+                      : undefined,
+                  lastUpdatedAt: String(
+                    data.lastUpdatedAt || new Date().toISOString(),
+                  ),
+                };
+              });
+              return next;
+            });
+          },
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.LIST,
+              `users/${uid}/unitProgress`,
+            ),
+        ),
+      );
+
+      // 3. Highlights listener
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'users', uid, 'highlights'),
+          (snap) => {
+            if (snap.empty) return;
+            setHighlightsMap((prev) => {
+              const next = { ...prev };
+              snap.forEach((d) => {
+                const data = d.data();
+                if (data.unitId && data.sentenceId && Array.isArray(data.spans)) {
+                  next[`${data.unitId}::${data.sentenceId}`] =
+                    data.spans as HighlightSpan[];
+                }
+              });
+              return next;
+            });
+          },
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.LIST,
+              `users/${uid}/highlights`,
+            ),
+        ),
+      );
+
+      // 4. SRS Cards listener
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'users', uid, 'srsCards'),
+          (snap) => {
+            const remoteCards: SrsCard[] = [];
+            snap.forEach((d) => {
+              const data = d.data();
+              remoteCards.push({
+                id: String(data.id || d.id),
+                phrase: String(data.phrase || ''),
+                contextSentence: String(data.contextSentence || ''),
+                note: typeof data.note === 'string' ? data.note : undefined,
+                unitId: String(data.unitId || ''),
+                unitTitle: String(data.unitTitle || ''),
+                status:
+                  data.status === 'mastered' || data.status === 'hard'
+                    ? data.status
+                    : 'forgot',
+                createdAt: String(data.createdAt || new Date().toISOString()),
+                lastReviewedAt:
+                  typeof data.lastReviewedAt === 'string'
+                    ? data.lastReviewedAt
+                    : undefined,
+              });
+            });
+            remoteCards.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            if (remoteCards.length > 0) {
+              setSrsCards(remoteCards);
+            }
+          },
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.LIST,
+              `users/${uid}/srsCards`,
+            ),
+        ),
+      );
+
+      // 5. Attempt History listener
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'users', uid, 'history'),
+          (snap) => {
+            const remoteHistory: AttemptHistoryItem[] = [];
+            snap.forEach((d) => {
+              const data = d.data();
+              remoteHistory.push({
+                id: String(data.id || d.id),
+                unitId: String(data.unitId || ''),
+                unitTitle: String(data.unitTitle || ''),
+                skill:
+                  data.skill === 'listening' || data.skill === 'grammar'
+                    ? data.skill
+                    : 'reading',
+                correct: Number(data.correct || 0),
+                total: Number(data.total || 1),
+                scorePercent: Number(data.scorePercent || 0),
+                durationSec: Number(data.durationSec || 0),
+                timestamp: String(data.timestamp || new Date().toISOString()),
+              });
+            });
+            remoteHistory.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+            if (remoteHistory.length > 0) {
+              setHistory(remoteHistory.slice(0, 80));
+            }
+          },
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.LIST,
+              `users/${uid}/history`,
+            ),
+        ),
+      );
+    });
+
+    return () => {
+      stopListeners();
+      unsubAuth();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSignInGoogle = useCallback(async () => {
+    setAuthMessage(null);
+    setStandaloneSignInUrl(null);
+    const res = await signInWithGoogle();
+    if (res.needsExternalBrowser && res.standaloneUrl) {
+      setStandaloneSignInUrl(res.standaloneUrl);
+      setAuthMessage(res.errorMessage || null);
+    } else if (res.errorMessage) {
+      setAuthMessage(res.errorMessage);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setAuthMessage(null);
+    setStandaloneSignInUrl(null);
+    await signOutUser();
+  }, []);
+
+  const syncProfilePatch = useCallback(
+    (patch: { examTheme?: ExamTheme; bookmarkedTracks?: number[] }) => {
+      const u = auth.currentUser;
+      if (!u) return;
+      const profileRef = doc(db, 'users', u.uid);
+      setDoc(
+        profileRef,
+        {
+          uid: u.uid,
+          displayName: (u.displayName || 'K-Peak Learner').slice(0, 120),
+          photoURL: (u.photoURL || '').slice(0, 2048),
+          examTheme: patch.examTheme ?? examTheme,
+          bookmarkedTracks: (patch.bookmarkedTracks ?? bookmarkedTracks).slice(
+            0,
+            160,
+          ),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true },
+      ).catch((err) =>
+        handleFirestoreError(err, OperationType.WRITE, `users/${u.uid}`),
+      );
+    },
+    [examTheme, bookmarkedTracks],
+  );
+
+  const setExamTheme = useCallback(
+    (theme: ExamTheme) => {
+      setExamThemeState(theme);
+      syncProfilePatch({ examTheme: theme });
+    },
+    [setExamThemeState, syncProfilePatch],
+  );
+
+  const attachUnitAudio = useCallback(
+    async (unitId: string, file: File) => {
+      await saveUnitAudio(unitId, file);
+      await refreshAudioMeta();
+    },
+    [refreshAudioMeta],
+  );
+
+  const attachTrackAudio = useCallback(
+    async (trackNumber: number, file: File) => {
+      await saveTrackAudio(trackNumber, file);
+      await refreshAudioMeta();
+    },
+    [refreshAudioMeta],
+  );
+
+  const importTrackFolder = useCallback(
+    async (
+      files: FileList | File[],
+      onProgress?: (done: number, total: number, matched: number) => void,
+    ) => {
+      const res = await bulkImportTrackFiles(files, onProgress);
+      await refreshAudioMeta();
+      return res;
+    },
+    [refreshAudioMeta],
+  );
+
+  const removeAudioKey = useCallback(
+    async (key: string) => {
+      await deleteAudioEntry(key);
+      await refreshAudioMeta();
+    },
+    [refreshAudioMeta],
+  );
+
+  const toggleTrackBookmark = useCallback(
+    (trackNumber: number) => {
+      setBookmarkedTracks((prev) => {
+        const next = prev.includes(trackNumber)
+          ? prev.filter((n) => n !== trackNumber)
+          : [...prev, trackNumber].sort((a, b) => a - b);
+        syncProfilePatch({ bookmarkedTracks: next });
+        return next;
+      });
+    },
+    [setBookmarkedTracks, syncProfilePatch],
+  );
+
+  const saveUnitProgress = useCallback(
+    (unitId: string, updater: (prev: UnitProgress) => UnitProgress) => {
+      setProgressMap((prev) => {
+        const existing: UnitProgress = prev[unitId] ?? {
+          unitId,
+          status: 'in_progress',
+          answers: {},
+          lockedCorrectIds: [],
+          submitted: false,
+          lastUpdatedAt: new Date().toISOString(),
+        };
+        const updated: UnitProgress = {
+          ...updater(existing),
+          lastUpdatedAt: new Date().toISOString(),
+        };
+
+        const u = auth.currentUser;
+        if (u) {
+          const payload: Record<string, unknown> = {
+            ownerId: u.uid,
+            unitId: updated.unitId.slice(0, 80),
+            status: updated.status,
+            answers: updated.answers,
+            lockedCorrectIds: updated.lockedCorrectIds.slice(0, 100),
+            submitted: updated.submitted,
+            lastUpdatedAt: updated.lastUpdatedAt,
+          };
+          if (typeof updated.bestScore === 'number') {
+            payload.bestScore = updated.bestScore;
+          }
+          if (typeof updated.lastScore === 'number') {
+            payload.lastScore = updated.lastScore;
+          }
+          if (typeof updated.scratchpadNote === 'string') {
+            payload.scratchpadNote = updated.scratchpadNote.slice(0, 4000);
+          }
+
+          setDoc(doc(db, 'users', u.uid, 'unitProgress', unitId), payload).catch(
+            (err) =>
+              handleFirestoreError(
+                err,
+                OperationType.WRITE,
+                `users/${u.uid}/unitProgress/${unitId}`,
+              ),
+          );
+        }
+
+        return { ...prev, [unitId]: updated };
+      });
+    },
+    [setProgressMap],
+  );
+
+  const setSentenceHighlights = useCallback(
+    (
+      unitId: string,
+      sentenceId: string,
+      updater: HighlightSpan[] | ((prev: HighlightSpan[]) => HighlightSpan[]),
+    ) => {
+      const key = `${unitId}::${sentenceId}`;
+      setHighlightsMap((prev) => {
+        const current = prev[key] ?? [];
+        const next = updater instanceof Function ? updater(current) : updater;
+
+        const u = auth.currentUser;
+        if (u) {
+          const docId = highlightDocId(unitId, sentenceId);
+          setDoc(doc(db, 'users', u.uid, 'highlights', docId), {
+            ownerId: u.uid,
+            unitId: unitId.slice(0, 80),
+            sentenceId: sentenceId.slice(0, 80),
+            spans: next.slice(0, 100),
+            updatedAt: new Date().toISOString(),
+          }).catch((err) =>
+            handleFirestoreError(
+              err,
+              OperationType.WRITE,
+              `users/${u.uid}/highlights/${docId}`,
+            ),
+          );
+        }
+
+        return { ...prev, [key]: next };
+      });
+    },
+    [setHighlightsMap],
+  );
+
+  const addSrsCard = useCallback(
+    (card: Omit<SrsCard, 'id' | 'status' | 'createdAt'>) => {
+      let created = true;
+      setSrsCards((prev) => {
+        const duplicate = prev.find(
+          (c) =>
+            c.phrase.trim() === card.phrase.trim() && c.unitId === card.unitId,
+        );
+        if (duplicate) {
+          created = false;
+          return prev;
+        }
+        const nextCard: SrsCard = {
+          ...card,
+          id: `srs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          status: 'forgot',
+          createdAt: new Date().toISOString(),
+        };
+
+        const u = auth.currentUser;
+        if (u) {
+          const payload: Record<string, unknown> = {
+            ownerId: u.uid,
+            id: nextCard.id,
+            phrase: nextCard.phrase.slice(0, 200),
+            contextSentence: nextCard.contextSentence.slice(0, 1000),
+            unitId: nextCard.unitId.slice(0, 80),
+            unitTitle: nextCard.unitTitle.slice(0, 160),
+            status: nextCard.status,
+            createdAt: nextCard.createdAt,
+          };
+          if (nextCard.note) {
+            payload.note = nextCard.note.slice(0, 500);
+          }
+          setDoc(doc(db, 'users', u.uid, 'srsCards', nextCard.id), payload).catch(
+            (err) =>
+              handleFirestoreError(
+                err,
+                OperationType.CREATE,
+                `users/${u.uid}/srsCards/${nextCard.id}`,
+              ),
+          );
+        }
+
+        return [nextCard, ...prev];
+      });
+      return created;
+    },
+    [setSrsCards],
+  );
+
+  const rateSrsCard = useCallback(
+    (cardId: string, status: SrsStatus) => {
+      setSrsCards((prev) =>
+        prev.map((c) => {
+          if (c.id !== cardId) return c;
+          const updated: SrsCard = {
+            ...c,
+            status,
+            lastReviewedAt: new Date().toISOString(),
+          };
+          const u = auth.currentUser;
+          if (u) {
+            const payload: Record<string, unknown> = {
+              ownerId: u.uid,
+              id: updated.id,
+              phrase: updated.phrase.slice(0, 200),
+              contextSentence: updated.contextSentence.slice(0, 1000),
+              unitId: updated.unitId.slice(0, 80),
+              unitTitle: updated.unitTitle.slice(0, 160),
+              status: updated.status,
+              createdAt: updated.createdAt,
+              lastReviewedAt: updated.lastReviewedAt,
+            };
+            if (updated.note) payload.note = updated.note.slice(0, 500);
+            setDoc(doc(db, 'users', u.uid, 'srsCards', cardId), payload).catch(
+              (err) =>
+                handleFirestoreError(
+                  err,
+                  OperationType.UPDATE,
+                  `users/${u.uid}/srsCards/${cardId}`,
+                ),
+            );
+          }
+          return updated;
+        }),
+      );
+    },
+    [setSrsCards],
+  );
+
+  const deleteSrsCard = useCallback(
+    (cardId: string) => {
+      setSrsCards((prev) => prev.filter((c) => c.id !== cardId));
+      const u = auth.currentUser;
+      if (u) {
+        deleteDoc(doc(db, 'users', u.uid, 'srsCards', cardId)).catch((err) =>
+          handleFirestoreError(
+            err,
+            OperationType.DELETE,
+            `users/${u.uid}/srsCards/${cardId}`,
+          ),
+        );
+      }
+    },
+    [setSrsCards],
+  );
+
+  const recordHistory = useCallback(
+    (item: Omit<AttemptHistoryItem, 'id' | 'timestamp'>) => {
+      const full: AttemptHistoryItem = {
+        ...item,
+        id: `hist-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+      };
+      setHistory((prev) => [full, ...prev].slice(0, 80));
+
+      const u = auth.currentUser;
+      if (u) {
+        setDoc(doc(db, 'users', u.uid, 'history', full.id), {
+          ownerId: u.uid,
+          id: full.id,
+          unitId: full.unitId.slice(0, 80),
+          unitTitle: full.unitTitle.slice(0, 160),
+          skill: full.skill,
+          correct: full.correct,
+          total: Math.max(1, full.total),
+          scorePercent: Math.max(0, Math.min(100, full.scorePercent)),
+          durationSec: Math.max(0, Math.min(86400, full.durationSec)),
+          timestamp: full.timestamp,
+        }).catch((err) =>
+          handleFirestoreError(
+            err,
+            OperationType.CREATE,
+            `users/${u.uid}/history/${full.id}`,
+          ),
+        );
+      }
+    },
+    [setHistory],
+  );
+
+  const upsertUnitPacks = useCallback(
+    (incoming: UnitPack[]) => {
+      const valid = incoming.filter(
+        (u) =>
+          u &&
+          u.id &&
+          u.titleKr &&
+          (u.skill === 'reading' || u.skill === 'listening') &&
+          Array.isArray(u.questions) &&
+          u.questions.length > 0,
+      );
+      if (valid.length === 0) return 0;
+
+      setCustomUnits((prev) => {
+        const map = new Map(prev.map((u) => [u.id, u]));
+        valid.forEach((u) => map.set(u.id, u));
+        return Array.from(map.values());
+      });
+
+      return valid.length;
+    },
+    [setCustomUnits],
+  );
+
+  return {
+    units,
+    progressMap,
+    highlightsMap,
+    srsCards,
+    history,
+    examTheme,
+    audioMetaMap,
+    bookmarkedTracks,
+    user,
+    syncState,
+    authMessage,
+    standaloneSignInUrl,
+    handleSignInGoogle,
+    handleSignOut,
+    setExamTheme,
+    saveUnitProgress,
+    setSentenceHighlights,
+    addSrsCard,
+    rateSrsCard,
+    deleteSrsCard,
+    recordHistory,
+    upsertUnitPacks,
+    attachUnitAudio,
+    attachTrackAudio,
+    importTrackFolder,
+    removeAudioKey,
+    toggleTrackBookmark,
+  };
+}

@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile & Preferences",
+      "description": "Authenticated learner profile and study preferences for K-Peak Studio",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 2048 },
+        "examTheme": { "type": "string", "enum": ["paper", "sepia", "slate"] },
+        "bookmarkedTracks": {
+          "type": "array",
+          "items": { "type": "number" },
+          "maxItems": 160
+        },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "examTheme", "updatedAt"]
+    },
+    "UnitProgressDoc": {
+      "title": "Unit Progress",
+      "description": "Per-unit exam answers, locked correct answers, scores, and listening scratchpad note",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["not_started", "in_progress", "completed"] },
+        "answers": { "type": "object" },
+        "lockedCorrectIds": { "type": "array", "maxItems": 100 },
+        "submitted": { "type": "boolean" },
+        "bestScore": { "type": "number" },
+        "lastScore": { "type": "number" },
+        "scratchpadNote": { "type": "string", "maxLength": 4000 },
+        "lastUpdatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "unitId", "status", "answers", "lockedCorrectIds", "submitted", "lastUpdatedAt"]
+    },
+    "HighlightDoc": {
+      "title": "Sentence Highlights",
+      "description": "Character-offset 2-tier highlight spans and notes for a reading sentence or listening transcript line",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 80 },
+        "sentenceId": { "type": "string", "maxLength": 80 },
+        "spans": { "type": "array", "maxItems": 100 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "unitId", "sentenceId", "spans", "updatedAt"]
+    },
+    "SrsCardDoc": {
+      "title": "SRS Flashcard",
+      "description": "Vocabulary or expression captured from a reading/listening sentence with context",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 100 },
+        "phrase": { "type": "string", "maxLength": 200 },
+        "contextSentence": { "type": "string", "maxLength": 1000 },
+        "note": { "type": "string", "maxLength": 500 },
+        "unitId": { "type": "string", "maxLength": 80 },
+        "unitTitle": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["forgot", "hard", "mastered"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "lastReviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "id", "phrase", "contextSentence", "unitId", "unitTitle", "status", "createdAt"]
+    },
+    "AttemptHistoryDoc": {
+      "title": "Exam Attempt History",
+      "description": "Completed practice exam record",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 100 },
+        "unitId": { "type": "string", "maxLength": 80 },
+        "unitTitle": { "type": "string", "maxLength": 160 },
+        "skill": { "type": "string", "enum": ["reading", "listening", "grammar"] },
+        "correct": { "type": "number" },
+        "total": { "type": "number" },
+        "scorePercent": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "id", "unitId", "unitTitle", "skill", "correct", "total", "scorePercent", "durationSec", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private learner profile and settings"
+    },
+    "/users/{userId}/unitProgress/{unitId}": {
+      "schema": "UnitProgressDoc",
+      "description": "Per-unit exam progress and scratchpad notes"
+    },
+    "/users/{userId}/highlights/{highlightKey}": {
+      "schema": "HighlightDoc",
+      "description": "Per-sentence 2-tier highlight offsets and notes"
+    },
+    "/users/{userId}/srsCards/{cardId}": {
+      "schema": "SrsCardDoc",
+      "description": "Saved SRS flashcards with original sentence context"
+    },
+    "/users/{userId}/history/{attemptId}": {
+      "schema": "AttemptHistoryDoc",
+      "description": "Completed exam attempt history"
+    }
+  }
+}

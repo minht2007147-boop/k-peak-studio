@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-ui: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+    --font-kr: 'Pretendard', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
+  }
+
+  html {
+    font-family: var(--font-ui);
+  }
+}
+
+.kr-text {
+  font-family: var(--font-kr);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* ==========================================================================
+   0px-JITTER 2-TIER HIGHLIGHT ENGINE STYLES
+   Zero horizontal padding, zero borders, identical font-weight/letter-spacing
+   so highlighted spans NEVER shift a single pixel of surrounding text.
+   ========================================================================== */
+.hl-span {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  border-radius: 2px;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+/* Theme: Paper Real (#FFFFFF) */
+.exam-theme-paper {
+  --exam-bg: #ffffff;
+  --exam-surface: #fafafa;
+  --exam-border: #e4e4e7;
+  --exam-text: #18181b;
+  --exam-muted: #52525b;
+  --hl1-bg: rgba(217, 119, 6, 0.24);
+  --hl1-text: inherit;
+  --hl2-bg: #be185d;
+  --hl2-text: #ffffff;
+}
+
+/* Theme: Warm Sepia (#F7F3E9) */
+.exam-theme-sepia {
+  --exam-bg: #f7f3e9;
+  --exam-surface: #efe9da;
+  --exam-border: #dfd6c3;
+  --exam-text: #2c241b;
+  --exam-muted: #6b5b49;
+  --hl1-bg: rgba(180, 83, 9, 0.25);
+  --hl1-text: inherit;
+  --hl2-bg: #be185d;
+  --hl2-text: #ffffff;
+}
+
+/* Theme: Soft Slate (#16181D) */
+.exam-theme-slate {
+  --exam-bg: #16181d;
+  --exam-surface: #1d2027;
+  --exam-border: #2c303a;
+  --exam-text: #e4e4e7;
+  --exam-muted: #a1a1aa;
+  --hl1-bg: rgba(245, 158, 11, 0.28);
+  --hl1-text: #fef3c7;
+  --hl2-bg: #be185d;
+  --hl2-text: #ffffff;
+}
+
+.hl-level-1 {
+  background-color: var(--hl1-bg);
+  color: var(--hl1-text);
+}
+
+.hl-level-2 {
+  background-color: var(--hl2-bg);
+  color: var(--hl2-text);
+}
+
+.hl-hidden {
+  background-color: transparent !important;
+  color: inherit !important;
+}
+
+/* Evidence Spotlight 2-second flash */
+@keyframes evidenceSpotlight {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65);
+    background-color: rgba(251, 191, 36, 0.38);
+  }
+  45% {
+    box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.22);
+    background-color: rgba(244, 63, 94, 0.22);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
+    background-color: transparent;
+  }
+}
+
+.evidence-spotlight {
+  border-radius: 4px;
+  animation: evidenceSpotlight 2s ease-out forwards;
+}
+
+/* Subtle note indicator dot without shifting text */
+.hl-note-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background-color: #f43f5e;
+  vertical-align: super;
+  margin-left: 1px;
+  margin-right: 1px;
+  pointer-events: none;
+}
+
+/* Smooth custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(113, 113, 122, 0.55);
+}

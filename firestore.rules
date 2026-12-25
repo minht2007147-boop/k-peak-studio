@@ -1,0 +1,147 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection /users/{userId}: uid (string, immutable, == userId), displayName (optional string <= 120), photoURL (optional valid URL <= 2048), examTheme ('paper'|'sepia'|'slate'), bookmarkedTracks (optional list <= 160), updatedAt (string <= 64).
+// - Subcollection /users/{userId}/unitProgress/{unitId}: ownerId (string, immutable, == userId), unitId (string <= 80), status ('not_started'|'in_progress'|'completed'), answers (map <= 100), lockedCorrectIds (list <= 100), submitted (bool), bestScore (optional number 0..100), lastScore (optional number 0..100), scratchpadNote (optional string <= 4000), lastUpdatedAt (string <= 64).
+// - Subcollection /users/{userId}/highlights/{highlightKey}: ownerId (string, immutable, == userId), unitId (string <= 80), sentenceId (string <= 80), spans (list <= 100), updatedAt (string <= 64).
+// - Subcollection /users/{userId}/srsCards/{cardId}: ownerId (string, immutable, == userId), id (string <= 100), phrase (string <= 200), contextSentence (string <= 1000), note (optional string <= 500), unitId (string <= 80), unitTitle (string <= 160), status ('forgot'|'hard'|'mastered'), createdAt (string <= 64, immutable), lastReviewedAt (optional string <= 64).
+// - Subcollection /users/{userId}/history/{attemptId}: ownerId (string, immutable, == userId), id (string <= 100), unitId (string <= 80), unitTitle (string <= 160), skill ('reading'|'listening'|'grammar'), correct (number >= 0), total (number >= 1), scorePercent (number 0..100), durationSec (number >= 0), timestamp (string <= 64, immutable).
+//
+// Access Matrix:
+// - All paths under /users/{userId} and its 4 subcollections are strictly private to the authenticated owner (request.auth.uid == userId).
+// - get, list, create, update, delete: owner only, with full schema/type/size validation on create & update and immutable owner/uid/createdAt fields.
+// - All other paths: denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUrl(url) {
+      return url is string && url.size() <= 2048 && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return hasRequiredFields(data, ['uid', 'examTheme', 'updatedAt'])
+        && hasOnlyAllowedFields(data, ['uid', 'displayName', 'photoURL', 'examTheme', 'bookmarkedTracks', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.examTheme in ['paper', 'sepia', 'slate']
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('photoURL' in data) || data.photoURL == '' || isValidUrl(data.photoURL))
+        && (!('bookmarkedTracks' in data) || (data.bookmarkedTracks is list && data.bookmarkedTracks.size() <= 160));
+    }
+
+    function isValidUnitProgress(data, userId, unitId) {
+      return hasRequiredFields(data, ['ownerId', 'unitId', 'status', 'answers', 'lockedCorrectIds', 'submitted', 'lastUpdatedAt'])
+        && hasOnlyAllowedFields(data, ['ownerId', 'unitId', 'status', 'answers', 'lockedCorrectIds', 'submitted', 'bestScore', 'lastScore', 'scratchpadNote', 'lastUpdatedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.unitId is string && data.unitId == unitId && data.unitId.size() <= 80
+        && data.status in ['not_started', 'in_progress', 'completed']
+        && data.answers is map && data.answers.size() <= 100
+        && data.lockedCorrectIds is list && data.lockedCorrectIds.size() <= 100
+        && data.submitted is bool
+        && data.lastUpdatedAt is string && data.lastUpdatedAt.size() <= 64
+        && (!('bestScore' in data) || (data.bestScore is number && data.bestScore >= 0 && data.bestScore <= 100))
+        && (!('lastScore' in data) || (data.lastScore is number && data.lastScore >= 0 && data.lastScore <= 100))
+        && (!('scratchpadNote' in data) || (data.scratchpadNote is string && data.scratchpadNote.size() <= 4000));
+    }
+
+    function isValidHighlightDoc(data, userId) {
+      return hasRequiredFields(data, ['ownerId', 'unitId', 'sentenceId', 'spans', 'updatedAt'])
+        && hasOnlyAllowedFields(data, ['ownerId', 'unitId', 'sentenceId', 'spans', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.unitId is string && data.unitId.size() <= 80
+        && data.sentenceId is string && data.sentenceId.size() <= 80
+        && data.spans is list && data.spans.size() <= 100
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSrsCard(data, userId, cardId) {
+      return hasRequiredFields(data, ['ownerId', 'id', 'phrase', 'contextSentence', 'unitId', 'unitTitle', 'status', 'createdAt'])
+        && hasOnlyAllowedFields(data, ['ownerId', 'id', 'phrase', 'contextSentence', 'note', 'unitId', 'unitTitle', 'status', 'createdAt', 'lastReviewedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.id is string && data.id == cardId && data.id.size() <= 100
+        && data.phrase is string && data.phrase.size() >= 1 && data.phrase.size() <= 200
+        && data.contextSentence is string && data.contextSentence.size() <= 1000
+        && data.unitId is string && data.unitId.size() <= 80
+        && data.unitTitle is string && data.unitTitle.size() <= 160
+        && data.status in ['forgot', 'hard', 'mastered']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && (!('lastReviewedAt' in data) || (data.lastReviewedAt is string && data.lastReviewedAt.size() <= 64));
+    }
+
+    function isValidAttemptHistory(data, userId, attemptId) {
+      return hasRequiredFields(data, ['ownerId', 'id', 'unitId', 'unitTitle', 'skill', 'correct', 'total', 'scorePercent', 'durationSec', 'timestamp'])
+        && hasOnlyAllowedFields(data, ['ownerId', 'id', 'unitId', 'unitTitle', 'skill', 'correct', 'total', 'scorePercent', 'durationSec', 'timestamp'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.id is string && data.id == attemptId && data.id.size() <= 100
+        && data.unitId is string && data.unitId.size() <= 80
+        && data.unitTitle is string && data.unitTitle.size() <= 160
+        && data.skill in ['reading', 'listening', 'grammar']
+        && data.correct is number && data.correct >= 0 && data.correct <= 200
+        && data.total is number && data.total >= 1 && data.total <= 200
+        && data.scorePercent is number && data.scorePercent >= 0 && data.scorePercent <= 100
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.timestamp is string && data.timestamp.size() <= 64;
+    }
+
+    match /users/{userId} {
+      allow get, list, delete: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid']);
+
+      match /unitProgress/{unitId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidUnitProgress(request.resource.data, userId, unitId);
+        allow update: if isOwner(userId)
+          && isValidUnitProgress(request.resource.data, userId, unitId)
+          && areImmutableFieldsUnchanged(['ownerId', 'unitId']);
+      }
+
+      match /highlights/{highlightKey} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidHighlightDoc(request.resource.data, userId);
+        allow update: if isOwner(userId)
+          && isValidHighlightDoc(request.resource.data, userId)
+          && areImmutableFieldsUnchanged(['ownerId', 'unitId', 'sentenceId']);
+      }
+
+      match /srsCards/{cardId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidSrsCard(request.resource.data, userId, cardId);
+        allow update: if isOwner(userId)
+          && isValidSrsCard(request.resource.data, userId, cardId)
+          && areImmutableFieldsUnchanged(['ownerId', 'id', 'createdAt']);
+      }
+
+      match /history/{attemptId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidAttemptHistory(request.resource.data, userId, attemptId);
+        allow update: if isOwner(userId)
+          && isValidAttemptHistory(request.resource.data, userId, attemptId)
+          && areImmutableFieldsUnchanged(['ownerId', 'id', 'timestamp']);
+      }
+    }
+  }
+}
