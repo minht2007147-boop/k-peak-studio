@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -13,12 +13,8 @@ import {
 } from '@dnd-kit/core';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft,
   BookOpen,
   CheckCircle2,
-  Clock,
-  Eye,
-  EyeOff,
   GripVertical,
   Lightbulb,
   Lock,
@@ -40,6 +36,7 @@ import type {
 } from '../types';
 import { DetailedExplanationBox } from './DetailedExplanationBox';
 import { HighlightableText } from './HighlightableText';
+import { RealExamShell } from './RealExamShell';
 import { ResizableSplitPane } from './ResizableSplitPane';
 import { VocabEndQuiz } from './VocabEndQuiz';
 
@@ -370,12 +367,31 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
   ).length;
   const wrongCount = pack.questions.length - correctCount;
 
-  const themeClass =
-    examTheme === 'sepia'
-      ? 'exam-theme-sepia'
-      : examTheme === 'slate'
-        ? 'exam-theme-slate'
-        : 'exam-theme-paper';
+  const [fontSizePx, setFontSizePx] = useState(15);
+  const [fontStyle, setFontStyle] = useState<'sans' | 'serif'>('sans');
+  const [activeQuestionIdx, setActiveQuestionIdx] = useState(0);
+  const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const scrollToQuestion = (idx: number) => {
+    const safeIdx = Math.max(0, Math.min(pack.questions.length - 1, idx));
+    setActiveQuestionIdx(safeIdx);
+    const q = pack.questions[safeIdx];
+    if (q && questionRefs.current[q.id]) {
+      questionRefs.current[q.id]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
+  };
+
+  const handleResetAll = () => {
+    setAnswers({});
+    setLockedIds([]);
+    setSubmitted(false);
+    setSelectedSlotId(null);
+    setElapsedSec(0);
+    persist({}, false, []);
+  };
 
   const countdownTotal = pack.isMockExam ? pack.estimatedMinutes * 60 : 0;
   const displaySec =
@@ -828,136 +844,84 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
     </div>
   );
 
+  const firstQ = pack.questions[0]?.number ?? 1;
+  const lastQ = pack.questions[pack.questions.length - 1]?.number ?? pack.questions.length;
+
   return (
     <DndContext
       sensors={sensors}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div
-        className={`${themeClass} flex min-h-screen flex-col transition-colors duration-200`}
-        style={{
-          backgroundColor: 'var(--exam-bg)',
-          color: 'var(--exam-text)',
-        }}
+      <RealExamShell
+        badgeTop="K-PEAK"
+        badgeBottom="문법 3"
+        headerTitle={`[KYUNGHEE 3] ${pack.code} · ${pack.titleKr}`}
+        remainingSec={displaySec}
+        isCountdown={countdownTotal > 0}
+        partLabel={`GRAMMAR ${pack.unitNumber || 'MOCK'}`}
+        bannerInstruction={`Complete the grammar context and answer questions ${firstQ}–${lastQ} · ${pack.titleVn}`}
+        examTheme={examTheme}
+        onChangeTheme={onChangeTheme}
+        fontSizePx={fontSizePx}
+        onChangeFontSize={setFontSizePx}
+        fontStyle={fontStyle}
+        onToggleFontStyle={() =>
+          setFontStyle((f) => (f === 'sans' ? 'serif' : 'sans'))
+        }
+        hideHighlights={hideHighlights}
+        onToggleHighlights={() => setHideHighlights((h) => !h)}
+        questions={pack.questions.map((q) => ({
+          id: q.id,
+          number: q.number,
+          answered: Boolean(answers[q.id]),
+          isCorrect: answers[q.id] === q.correctKey,
+        }))}
+        activeIndex={activeQuestionIdx}
+        onSelectQuestion={scrollToQuestion}
+        submitted={submitted}
+        wrongCount={wrongCount}
+        onSubmit={handleSubmit}
+        onRetryWrong={handleRetryWrong}
+        onResetAll={handleResetAll}
+        onExit={onExit}
       >
-        {/* Sticky Exam Header */}
-        <header
-          className="sticky top-0 z-30 border-b px-4 py-3 backdrop-blur-md sm:px-6"
-          style={{
-            backgroundColor: 'var(--exam-bg)',
-            borderColor: 'var(--exam-border)',
-          }}
-        >
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                id="btn-exit-grammar-exam"
-                type="button"
-                onClick={onExit}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold"
-                style={{ borderColor: 'var(--exam-border)' }}
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Kho đề
-              </button>
-              <div>
-                <div className="kr-text text-sm font-bold sm:text-base">
-                  {pack.titleKr}
-                </div>
-                <div className="text-[11px]" style={{ color: 'var(--exam-muted)' }}>
-                  {pack.code} · 문법 3 · Kéo thanh giữa để chỉnh tỷ lệ cột
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setHideHighlights((h) => !h)}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold"
-                style={{ borderColor: 'var(--exam-border)' }}
-              >
-                {hideHighlights ? (
-                  <EyeOff className="h-3.5 w-3.5 text-amber-500" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5 text-[#4F46E5]" />
-                )}
-                <span className="hidden sm:inline">
-                  {hideHighlights ? 'Đang ẩn Highlight' : 'Hiện Highlight'}
-                </span>
-              </button>
-
-              <div
-                className="inline-flex items-center rounded-xl border p-0.5 text-[11px] font-semibold"
-                style={{ borderColor: 'var(--exam-border)' }}
-              >
-                {(
-                  [
-                    { id: 'paper', label: 'Paper' },
-                    { id: 'sepia', label: 'Sepia' },
-                    { id: 'slate', label: 'Slate' },
-                  ] as { id: ExamTheme; label: string }[]
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onChangeTheme(t.id)}
-                    className={`rounded-lg px-2.5 py-1 transition-colors ${
-                      examTheme === t.id
-                        ? 'bg-[#4F46E5] text-white'
-                        : 'opacity-70 hover:opacity-100'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div
-                className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-xs"
-                style={{ borderColor: 'var(--exam-border)' }}
-              >
-                <Clock className="h-3.5 w-3.5 opacity-60" />
-                {String(Math.floor(displaySec / 60)).padStart(2, '0')}:
-                {String(displaySec % 60).padStart(2, '0')}
-              </div>
-
-              {!submitted ? (
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  id="btn-submit-grammar-room"
-                  type="button"
-                  onClick={handleSubmit}
-                  className="rounded-xl bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#4338CA]"
-                >
-                  Nộp bài
-                </motion.button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setVocabQuizOpen(true)}
-                  className="rounded-xl bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#4338CA]"
-                >
-                  🎯 Quiz Từ vựng
-                </button>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* Resizable Split-Pane Workspace */}
         <ResizableSplitPane
-          storageKey="kpeak_split_grammar_v1"
-          left={leftPaneContent}
-          right={rightPaneContent}
+          storageKey="kpeak_split_grammar_v2"
+          left={
+            <div
+              style={{
+                fontSize: `${fontSizePx}px`,
+                fontFamily:
+                  fontStyle === 'serif'
+                    ? "'Noto Serif KR', Georgia, serif"
+                    : undefined,
+              }}
+            >
+              {leftPaneContent}
+            </div>
+          }
+          right={
+            <div
+              style={{
+                fontSize: `${fontSizePx}px`,
+                fontFamily:
+                  fontStyle === 'serif'
+                    ? "'Noto Serif KR', Georgia, serif"
+                    : undefined,
+              }}
+            >
+              {rightPaneContent}
+            </div>
+          }
           defaultLeftPercent={48}
+          heightOffsetPx={176}
         />
 
         <DragOverlay>
           {activeDrag ? (
-            <div className="flex items-center gap-2 rounded-xl border border-[#4F46E5] bg-white px-4 py-2 text-sm font-bold text-slate-900 shadow-xl">
-              <span className="font-mono text-[#4F46E5]">{activeDrag.key}</span>
+            <div className="flex items-center gap-2 rounded-xl border border-[#D97706] bg-white px-4 py-2 text-sm font-bold text-slate-900 shadow-xl">
+              <span className="font-mono text-[#D97706]">{activeDrag.key}</span>
               <span className="kr-text">{activeDrag.text}</span>
             </div>
           ) : null}
@@ -975,11 +939,11 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
         />
 
         {toast && (
-          <div className="fixed right-5 bottom-5 z-50 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-xl">
+          <div className="fixed right-5 bottom-16 z-50 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-xl">
             {toast}
           </div>
         )}
-      </div>
+      </RealExamShell>
     </DndContext>
   );
 };

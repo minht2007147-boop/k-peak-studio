@@ -118,9 +118,9 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
       ref={containerRef}
       className="flex w-full flex-1 flex-col lg:flex-row"
     >
-      {/* Left Pane: Calm Official Surface #F8FAFC */}
+      {/* Left Pane */}
       <div
-        className="w-full border-b lg:overflow-y-auto lg:border-b-0"
+        className="real-exam-scroll w-full border-b lg:overflow-y-auto lg:border-b-0"
         style={{
           backgroundColor: 'var(--exam-left-bg, var(--exam-bg))',
           borderColor: 'var(--exam-border)',
@@ -128,10 +128,10 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
           height: `calc(100vh - ${heightOffsetPx}px)`,
         }}
       >
-        <div className="min-h-full px-5 py-5 sm:px-7 sm:py-6">{left}</div>
+        <div className="min-h-full px-5 py-4 sm:px-6 sm:py-5">{left}</div>
       </div>
 
-      {/* Center 1px #CBD5E1 Divider with minimal ↔ Handle */}
+      {/* Center 1px Divider with IELTS Real Exam Square ↔ Handle */}
       <div
         id="resizable-split-handle"
         role="separator"
@@ -141,38 +141,38 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
         onMouseDown={() => setDragging(true)}
         onTouchStart={() => setDragging(true)}
         onDoubleClick={handleReset5050}
-        className={`group relative hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center transition-colors select-none lg:flex ${
-          dragging ? 'bg-indigo-500/10' : 'hover:bg-slate-200/50'
+        className={`group relative hidden w-3 shrink-0 cursor-col-resize items-center justify-center transition-colors select-none lg:flex ${
+          dragging ? 'bg-amber-500/10' : 'hover:bg-slate-100/70'
         }`}
       >
         <div
           className={`h-full w-px transition-colors ${
             dragging
-              ? 'bg-[#4F46E5]'
-              : 'bg-[var(--exam-border)] group-hover:bg-[#4F46E5]/70'
+              ? 'bg-[#D97706]'
+              : 'bg-[#D1D5DB] group-hover:bg-[#D97706]'
           }`}
         />
         <div
-          className={`absolute flex h-7 w-7 items-center justify-center rounded-full border shadow-xs transition-all ${
+          className={`absolute flex h-6 w-6 items-center justify-center rounded-[3px] border shadow-2xs transition-all ${
             dragging
-              ? 'scale-105 border-[#4F46E5] bg-[#4F46E5] text-white'
-              : 'border-[var(--exam-border)] bg-[var(--exam-bg)] text-slate-500 group-hover:border-[#4F46E5] group-hover:text-[#4F46E5]'
+              ? 'border-[#D97706] bg-[#D97706] text-white'
+              : 'border-[#CBD5E1] bg-[var(--exam-bg)] text-slate-600 group-hover:border-[#D97706] group-hover:text-[#D97706]'
           }`}
         >
           <MoveHorizontal className="h-3.5 w-3.5" />
         </div>
       </div>
 
-      {/* Right Pane: Crisp #FFFFFF Question Surface */}
+      {/* Right Pane */}
       <div
-        className="w-full lg:overflow-y-auto"
+        className="real-exam-scroll w-full lg:overflow-y-auto"
         style={{
           backgroundColor: 'var(--exam-bg)',
           flexBasis: `${100 - leftPct}%`,
           height: `calc(100vh - ${heightOffsetPx}px)`,
         }}
       >
-        <div className="min-h-full px-5 py-5 sm:px-7 sm:py-6">{right}</div>
+        <div className="min-h-full px-5 py-4 pb-20 sm:px-7 sm:py-5 sm:pb-20">{right}</div>
       </div>
     </div>
   );

@@ -13,25 +13,17 @@ import {
 } from '@dnd-kit/core';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft,
+  Bookmark,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Eye,
-  EyeOff,
   FileText,
   GripVertical,
   Languages,
   Lock,
   Mic,
-  Moon,
   NotebookPen,
   Play,
   RotateCcw,
   Sparkles,
-  Sun,
-  Sunset,
   Target,
   XCircle,
 } from 'lucide-react';
@@ -60,6 +52,7 @@ import {
   ListeningPlayer,
   type ListeningPlayerHandle,
 } from './ListeningPlayer';
+import { RealExamShell } from './RealExamShell';
 import { ResizableSplitPane } from './ResizableSplitPane';
 import { VocabEndQuiz } from './VocabEndQuiz';
 
@@ -316,9 +309,10 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     progress?.scratchpadNote ?? '',
   );
   const [hideHighlights, setHideHighlights] = useState(false);
-  const [fontSizePx, setFontSizePx] = useState<number>(15.5);
+  const [fontSizePx, setFontSizePx] = useState<number>(15);
   const [fontStyle, setFontStyle] = useState<'sans' | 'serif'>('sans');
   const [activeQuestionIdx, setActiveQuestionIdx] = useState<number>(0);
+  const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
   const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [activeDragData, setActiveDragData] = useState<{
@@ -595,12 +589,6 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     (q) => answers[q.id] === q.correctKey,
   ).length;
   const wrongCount = unit.questions.length - correctCount;
-  const themeClass =
-    examTheme === 'sepia'
-      ? 'exam-theme-sepia'
-      : examTheme === 'slate'
-        ? 'exam-theme-slate'
-        : 'exam-theme-paper';
 
   const usedCrossPaneKeys = new Set(
     crossPaneQuestions.map((q) => answers[q.id]).filter(Boolean),
@@ -647,36 +635,28 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     }
   };
 
-  const cycleExamTheme = () => {
-    const order: ExamTheme[] = ['paper', 'sepia', 'slate'];
-    onChangeTheme(order[(order.indexOf(examTheme) + 1) % order.length]);
+  const toggleFlag = (qId: string) => {
+    setFlaggedIds((prev) =>
+      prev.includes(qId) ? prev.filter((id) => id !== qId) : [...prev, qId],
+    );
   };
 
   const leftPaneNode =
     unit.skill === 'reading' && unit.paragraphs ? (
       <div
-        className="space-y-6"
+        className="space-y-4"
         style={{
           fontSize: `${fontSizePx}px`,
-          lineHeight: 1.82,
+          lineHeight: 1.78,
           fontFamily:
             fontStyle === 'serif'
               ? "'Noto Serif KR', Georgia, serif"
               : undefined,
         }}
       >
-        <div
-          className="border-b pb-4"
-          style={{ borderColor: 'var(--exam-border)' }}
-        >
-          <div className="mb-2 inline-flex items-center gap-2 rounded-md bg-[#F1F5F9] px-2.5 py-1 font-mono text-[11px] font-bold tracking-wider text-slate-600 uppercase dark:bg-slate-800 dark:text-slate-300">
-            PASSAGE 1 · {unit.isMockExam ? 'MOCK-R3' : `${unit.unitNumber}과 읽기`}
-          </div>
-          <h2 className="kr-text text-lg font-bold">{unit.titleKr}</h2>
-          <p className="text-xs" style={{ color: 'var(--exam-muted)' }}>
-            Bôi đen bất kỳ chữ nào ở cả 2 cột để Highlight 2 tầng 0px giật chữ (#E9C46A → #BE185D) · Kéo thanh giữa ↔ để chỉnh cột.
-          </p>
-        </div>
+        <h2 className="kr-text text-[15px] font-extrabold tracking-tight uppercase">
+          {unit.titleKr}
+        </h2>
 
         {unit.diagram && <ZoomableDiagramPanel diagram={unit.diagram} />}
 
@@ -1086,7 +1066,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
         </div>
       )}
 
-      {/* Questions with Universal Highlighting on Prompts + Options + Extended Real-Exam Suite */}
+      {/* IELTS Real Exam Frameless Questions Heading & List */}
       <div
         className="space-y-6 pb-8"
         style={{
@@ -1097,10 +1077,24 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               : undefined,
         }}
       >
+        {unit.questions.length > 0 && (
+          <div className="space-y-1">
+            <h2 className="text-[17px] font-extrabold tracking-tight">
+              Questions {unit.questions[0].number}–
+              {unit.questions[unit.questions.length - 1].number}
+            </h2>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--exam-muted)' }}>
+              Chọn đáp án đúng nhất cho từng câu hỏi. Bôi đen bất kỳ từ nào ở cả 2 cột để Highlight 2 tầng (0px giật chữ) hoặc bấm biểu tượng cờ để đánh dấu xem lại.
+            </p>
+          </div>
+        )}
+
         {unit.questions.map((q, qIdx) => {
           const chosen = answers[q.id] ?? '';
           const isLocked = lockedCorrectIds.includes(q.id);
           const isCorrect = isQuestionCorrect(q, chosen);
+          const isActive = qIdx === activeQuestionIdx;
+          const isFlagged = flaggedIds.includes(q.id);
           const promptScopeId = `${q.id}-prompt`;
           const promptVnScopeId = `${q.id}-promptVn`;
 
@@ -1120,23 +1114,6 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
             persistProgress(next);
           };
 
-          const qTypeLabel =
-            q.type === 'cross_pane_match'
-              ? 'Kéo thả xuyên cột'
-              : q.type === 'ox'
-                ? 'Đúng / Sai (O·X)'
-                : q.type === 'matrix'
-                  ? 'Ma trận Radio'
-                  : q.type === 'inline_input'
-                    ? 'Điền từ trực tiếp'
-                    : q.type === 'flow_chart'
-                      ? 'Sơ đồ quy trình'
-                      : q.type === 'summary_drag'
-                        ? 'Kéo thả tóm tắt'
-                        : q.type === 'diagram_label'
-                          ? 'Gán nhãn sơ đồ'
-                          : 'Trắc nghiệm';
-
           return (
             <div
               key={q.id}
@@ -1144,80 +1121,120 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                 questionRefs.current[q.id] = el;
               }}
               onClick={() => setActiveQuestionIdx(qIdx)}
-              className={`border-b pb-5 transition-colors ${
-                isLocked
-                  ? 'rounded-xl border border-emerald-500/60 bg-emerald-500/5 p-4'
-                  : submitted
-                    ? isCorrect
-                      ? 'rounded-xl border border-emerald-500/60 bg-emerald-500/5 p-4'
-                      : 'rounded-xl border border-rose-500/60 bg-rose-500/5 p-4'
-                    : ''
+              className={`space-y-2.5 transition-colors ${
+                submitted
+                  ? isCorrect
+                    ? 'rounded-lg border border-emerald-500/50 bg-emerald-500/5 p-3.5'
+                    : 'rounded-lg border border-rose-500/50 bg-rose-500/5 p-3.5'
+                  : ''
               }`}
-              style={
-                !isLocked && !submitted
-                  ? { borderColor: 'var(--exam-border)' }
-                  : undefined
-              }
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-6 min-w-6 items-center justify-center rounded-[4px] bg-[#1E293B] px-1.5 font-mono text-xs font-bold text-white">
+              {/* Question Header Row: [Active Amber Box Number] + Bold Prompt + Right Bookmark Flag */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                  <span
+                    className={`mt-0.5 inline-flex shrink-0 items-center justify-center font-mono text-[13px] font-extrabold transition-colors ${
+                      isActive && !submitted
+                        ? 'rounded-[2px] border-[1.5px] border-[#D97706] bg-amber-50/40 px-1.5 py-0.2'
+                        : 'px-0.5'
+                    }`}
+                  >
                     {q.number}
                   </span>
-                  <span className="text-[11px] font-semibold uppercase opacity-60">
-                    {qTypeLabel}
-                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    {q.type !== 'matrix' &&
+                      q.type !== 'inline_input' &&
+                      q.type !== 'summary_drag' && (
+                        <p className="kr-text leading-snug font-bold">
+                          <HighlightableText
+                            sentenceId={promptScopeId}
+                            text={q.promptKr}
+                            spans={
+                              highlightsMap[`${unit.id}::${promptScopeId}`] ?? []
+                            }
+                            hideHighlights={hideHighlights}
+                            isSpotlight={false}
+                            onChangeSpans={(u) =>
+                              onUpdateSentenceHighlights(
+                                unit.id,
+                                promptScopeId,
+                                u,
+                              )
+                            }
+                            onSaveSrs={handleSaveSrsWithToast}
+                          />
+                        </p>
+                      )}
+                    {q.promptVn && (
+                      <p
+                        className="mt-0.5 text-xs"
+                        style={{ color: 'var(--exam-muted)' }}
+                      >
+                        <HighlightableText
+                          sentenceId={promptVnScopeId}
+                          text={q.promptVn}
+                          spans={
+                            highlightsMap[`${unit.id}::${promptVnScopeId}`] ??
+                            []
+                          }
+                          hideHighlights={hideHighlights}
+                          isSpotlight={false}
+                          onChangeSpans={(u) =>
+                            onUpdateSentenceHighlights(
+                              unit.id,
+                              promptVnScopeId,
+                              u,
+                            )
+                          }
+                          onSaveSrs={handleSaveSrsWithToast}
+                        />
+                      </p>
+                    )}
+                  </div>
                 </div>
 
-                {(isLocked || (submitted && isCorrect)) && (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
-                    <CheckCircle2 className="h-4 w-4" />
-                    Đúng
-                  </span>
-                )}
-                {submitted && !isCorrect && (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
-                    <XCircle className="h-4 w-4" />
-                    Sai
-                  </span>
-                )}
+                {/* Right: Bookmark Flag Icon or Graded Status */}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {submitted ? (
+                    isCorrect ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Đúng
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
+                        <XCircle className="h-4 w-4" />
+                        Sai
+                      </span>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFlag(q.id);
+                      }}
+                      title={
+                        isFlagged ? 'Bỏ đánh dấu câu này' : 'Đánh dấu xem lại'
+                      }
+                      className={`rounded p-1 transition-colors ${
+                        isFlagged
+                          ? 'text-[#D97706]'
+                          : 'text-slate-400 hover:text-slate-700'
+                      }`}
+                    >
+                      <Bookmark
+                        className={`h-4 w-4 ${isFlagged ? 'fill-[#D97706]' : ''}`}
+                      />
+                    </button>
+                  )}
+                </div>
               </div>
-
-              {q.type !== 'matrix' && q.type !== 'inline_input' && q.type !== 'summary_drag' && (
-                <p className="kr-text mt-2.5 leading-relaxed font-semibold">
-                  <HighlightableText
-                    sentenceId={promptScopeId}
-                    text={q.promptKr}
-                    spans={highlightsMap[`${unit.id}::${promptScopeId}`] ?? []}
-                    hideHighlights={hideHighlights}
-                    isSpotlight={false}
-                    onChangeSpans={(u) =>
-                      onUpdateSentenceHighlights(unit.id, promptScopeId, u)
-                    }
-                    onSaveSrs={handleSaveSrsWithToast}
-                  />
-                </p>
-              )}
-
-              {q.promptVn && (
-                <p className="mt-1 text-xs" style={{ color: 'var(--exam-muted)' }}>
-                  <HighlightableText
-                    sentenceId={promptVnScopeId}
-                    text={q.promptVn}
-                    spans={highlightsMap[`${unit.id}::${promptVnScopeId}`] ?? []}
-                    hideHighlights={hideHighlights}
-                    isSpotlight={false}
-                    onChangeSpans={(u) =>
-                      onUpdateSentenceHighlights(unit.id, promptVnScopeId, u)
-                    }
-                    onSaveSrs={handleSaveSrsWithToast}
-                  />
-                </p>
-              )}
 
               {/* Extended Real-Exam Renderers */}
               {q.type === 'matrix' ? (
-                <div className="mt-3">
+                <div className="pl-7">
                   <RadioMatrixRenderer
                     question={q}
                     answer={chosen}
@@ -1233,7 +1250,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                   />
                 </div>
               ) : q.type === 'inline_input' ? (
-                <div className="mt-3">
+                <div className="pl-7">
                   <InlineNumberedInputRenderer
                     question={q}
                     answer={chosen}
@@ -1250,7 +1267,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                   />
                 </div>
               ) : q.type === 'flow_chart' ? (
-                <div className="mt-3">
+                <div className="pl-7">
                   <FlowChartRenderer
                     question={q}
                     answer={chosen}
@@ -1267,7 +1284,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                   />
                 </div>
               ) : q.type === 'summary_drag' ? (
-                <div className="mt-3">
+                <div className="pl-7">
                   <SummaryDragRenderer
                     question={q}
                     answer={chosen}
@@ -1283,8 +1300,8 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                   />
                 </div>
               ) : q.type !== 'cross_pane_match' ? (
-                /* Clean Frameless O/X & MCQ Radio Rows */
-                <div className="mt-3 space-y-1.5">
+                /* Authentic IELTS Real Exam Frameless Circular Radio Rows */
+                <div className="space-y-1 pl-1">
                   {q.options.map((opt) => {
                     const selected = chosen === opt.key;
                     const isRightOpt = submitted && opt.key === q.correctKey;
@@ -1298,30 +1315,34 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                         role="button"
                         tabIndex={0}
                         onClick={() => handleSelectOption(q.id, opt.key)}
-                        className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                        className={`flex w-full cursor-pointer items-start gap-2.5 rounded px-2 py-1.5 text-left transition-colors ${
                           isRightOpt
-                            ? 'bg-emerald-500/15 font-semibold text-emerald-900 dark:text-emerald-200'
+                            ? 'bg-emerald-500/15 font-semibold'
                             : isWrongChosen
-                              ? 'bg-rose-500/15 text-rose-900 dark:text-rose-200'
+                              ? 'bg-rose-500/15'
                               : selected
-                                ? 'bg-indigo-500/10 font-semibold'
-                                : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+                                ? 'bg-amber-50/60 dark:bg-slate-800/80'
+                                : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
                         }`}
                       >
                         <span
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
+                          className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
                             selected
-                              ? 'border-[#1D63ED] bg-[#1D63ED] text-white'
-                              : 'border-slate-400 text-slate-600'
+                              ? 'border-[#111827] dark:border-amber-400'
+                              : 'border-slate-500'
                           }`}
                         >
-                          {opt.key}
+                          {selected && (
+                            <span className="h-2 w-2 rounded-full bg-[#111827] dark:bg-amber-400" />
+                          )}
                         </span>
                         <span className="kr-text leading-snug">
                           <HighlightableText
                             sentenceId={optScopeId}
                             text={opt.text}
-                            spans={highlightsMap[`${unit.id}::${optScopeId}`] ?? []}
+                            spans={
+                              highlightsMap[`${unit.id}::${optScopeId}`] ?? []
+                            }
                             hideHighlights={hideHighlights}
                             isSpotlight={false}
                             onChangeSpans={(u) =>
@@ -1403,289 +1424,94 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     </div>
   );
 
+  const firstQNum = unit.questions[0]?.number ?? 1;
+  const lastQNum = unit.questions[unit.questions.length - 1]?.number ?? unit.questions.length;
+
   return (
     <DndContext
       sensors={sensors}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div
-        className={`${themeClass} flex min-h-screen flex-col transition-colors duration-200`}
-        style={{
-          backgroundColor: 'var(--exam-bg)',
-          color: 'var(--exam-text)',
+      <RealExamShell
+        badgeTop="K-PEAK"
+        badgeBottom="경희 3"
+        headerTitle={
+          unit.isMockExam
+            ? `[KYUNGHEE 3] ${unit.titleKr}`
+            : `[KYUNGHEE 3] ${unit.unitNumber <= 10 ? `${unit.unitNumber}과` : `Extra ${unit.unitNumber - 10}`} · ${unit.titleKr}`
+        }
+        remainingSec={displaySec}
+        isCountdown={totalCountdownSec > 0}
+        partLabel={
+          unit.skill === 'reading'
+            ? `PASSAGE ${unit.unitNumber || 1}`
+            : `LISTENING ${unit.unitNumber || 1}`
+        }
+        bannerInstruction={
+          unit.skill === 'reading'
+            ? `Read the text and answer questions ${firstQNum}–${lastQNum} · ${unit.titleVn}`
+            : `Listen carefully and answer questions ${firstQNum}–${lastQNum} · ${unit.titleVn}`
+        }
+        examTheme={examTheme}
+        onChangeTheme={onChangeTheme}
+        fontSizePx={fontSizePx}
+        onChangeFontSize={setFontSizePx}
+        fontStyle={fontStyle}
+        onToggleFontStyle={() =>
+          setFontStyle((f) => (f === 'sans' ? 'serif' : 'sans'))
+        }
+        hideHighlights={hideHighlights}
+        onToggleHighlights={() => setHideHighlights((h) => !h)}
+        questions={unit.questions.map((q) => ({
+          id: q.id,
+          number: q.number,
+          answered: Boolean(answers[q.id]),
+          flagged: flaggedIds.includes(q.id),
+          isCorrect: isQuestionCorrect(q, answers[q.id]),
+        }))}
+        activeIndex={activeQuestionIdx}
+        onSelectQuestion={scrollToQuestion}
+        submitted={submitted}
+        wrongCount={wrongCount}
+        onSubmit={handleSubmit}
+        onRetryWrong={handleRetryWrong}
+        onResetAll={handleResetAll}
+        onExit={() => {
+          onStopSpeech();
+          onExit();
         }}
+        subHeaderSlot={
+          unit.skill === 'listening' ? (
+            <ListeningPlayer
+              unitId={unit.id}
+              trackNumber={unit.trackNumber}
+              audioFileName={unit.audioFileName}
+              transcript={unit.transcript ?? []}
+              onAttachAudio={onAttachAudio}
+              activeTranscriptId={activeTranscriptId}
+              onActiveTranscriptChange={setActiveTranscriptId}
+              onSpeakText={onSpeakText}
+              onSpeakSequence={onSpeakSequence}
+              onStopSpeech={onStopSpeech}
+              speakingId={speakingId}
+              playerHandleRef={playerHandleRef}
+            />
+          ) : undefined
+        }
       >
-        {/* Slim 48px Official Exam Header Bar */}
-        <header
-          className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5"
-          style={{
-            backgroundColor: 'var(--exam-bg)',
-            borderColor: 'var(--exam-border)',
-          }}
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              id="btn-exit-exam"
-              type="button"
-              onClick={() => {
-                onStopSpeech();
-                onExit();
-              }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors hover:border-[#4F46E5] hover:text-[#4F46E5]"
-              style={{ borderColor: 'var(--exam-border)' }}
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Kho đề</span>
-            </button>
-            <div className="min-w-0 truncate">
-              <span className="kr-text text-xs font-bold sm:text-sm">
-                {unit.isMockExam
-                  ? unit.titleKr
-                  : `${unit.unitNumber}과 · ${unit.titleKr}`}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            {/* Countdown Timer */}
-            <div
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-xs font-bold ${
-                totalCountdownSec > 0 && displaySec <= 120
-                  ? 'border-rose-500 text-rose-600'
-                  : ''
-              }`}
-              style={
-                !(totalCountdownSec > 0 && displaySec <= 120)
-                  ? { borderColor: 'var(--exam-border)' }
-                  : undefined
-              }
-            >
-              <Clock className="h-3.5 w-3.5 opacity-60" />
-              {String(Math.floor(displaySec / 60)).padStart(2, '0')}:
-              {String(displaySec % 60).padStart(2, '0')}
-            </div>
-
-            {/* A- / A+ Font Size */}
-            <div
-              className="hidden items-center rounded-lg border text-[11px] font-bold sm:inline-flex"
-              style={{ borderColor: 'var(--exam-border)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setFontSizePx((s) => Math.max(13.5, s - 1))}
-                className="px-2 py-1 hover:text-[#4F46E5]"
-                title="Giảm cỡ chữ"
-              >
-                A-
-              </button>
-              <button
-                type="button"
-                onClick={() => setFontSizePx((s) => Math.min(19.5, s + 1))}
-                className="border-l px-2 py-1 hover:text-[#4F46E5]"
-                style={{ borderColor: 'var(--exam-border)' }}
-                title="Tăng cỡ chữ"
-              >
-                A+
-              </button>
-            </div>
-
-            {/* Sans / Serif Toggle */}
-            <button
-              type="button"
-              onClick={() =>
-                setFontStyle((f) => (f === 'sans' ? 'serif' : 'sans'))
-              }
-              className="hidden rounded-lg border px-2 py-1 text-[11px] font-semibold hover:border-[#4F46E5] hover:text-[#4F46E5] md:inline-flex"
-              style={{ borderColor: 'var(--exam-border)' }}
-              title="Đổi font Sans / Serif"
-            >
-              {fontStyle === 'sans' ? 'Sans' : 'Serif'}
-            </button>
-
-            {/* 1-Click 3-Theme Eye-Care Cycle */}
-            <button
-              id="btn-exam-theme-cycle"
-              type="button"
-              onClick={cycleExamTheme}
-              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold hover:border-[#4F46E5]"
-              style={{ borderColor: 'var(--exam-border)' }}
-              title="Chuyển 3 chế độ: Sáng chuẩn thi → Giấy kem → Đêm dịu mắt"
-            >
-              {examTheme === 'paper' ? (
-                <Sun className="h-3.5 w-3.5 text-amber-500" />
-              ) : examTheme === 'sepia' ? (
-                <Sunset className="h-3.5 w-3.5 text-amber-600" />
-              ) : (
-                <Moon className="h-3.5 w-3.5 text-indigo-400" />
-              )}
-              <span className="hidden md:inline">
-                {examTheme === 'paper'
-                  ? 'Sáng'
-                  : examTheme === 'sepia'
-                    ? 'Giấy kem'
-                    : 'Đêm dịu'}
-              </span>
-            </button>
-
-            {/* Eye Toggle Hide/Show Highlights */}
-            <button
-              id="btn-toggle-highlights"
-              type="button"
-              onClick={() => setHideHighlights((h) => !h)}
-              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors hover:border-[#4F46E5]"
-              style={{
-                borderColor: 'var(--exam-border)',
-                backgroundColor: hideHighlights
-                  ? 'var(--exam-surface)'
-                  : 'transparent',
-              }}
-              title="Ẩn/Hiện toàn bộ Highlight"
-            >
-              {hideHighlights ? (
-                <EyeOff className="h-3.5 w-3.5 text-amber-500" />
-              ) : (
-                <Eye className="h-3.5 w-3.5 text-[#4F46E5]" />
-              )}
-              <span className="hidden lg:inline">
-                {hideHighlights ? 'Đang ẩn' : 'Highlight'}
-              </span>
-            </button>
-          </div>
-        </header>
-
-        {/* Sticky Listening Master Audio Bar */}
-        {unit.skill === 'listening' && (
-          <ListeningPlayer
-            unitId={unit.id}
-            trackNumber={unit.trackNumber}
-            audioFileName={unit.audioFileName}
-            transcript={unit.transcript ?? []}
-            onAttachAudio={onAttachAudio}
-            activeTranscriptId={activeTranscriptId}
-            onActiveTranscriptChange={setActiveTranscriptId}
-            onSpeakText={onSpeakText}
-            onSpeakSequence={onSpeakSequence}
-            onStopSpeech={onStopSpeech}
-            speakingId={speakingId}
-            playerHandleRef={playerHandleRef}
-          />
-        )}
-
-        {/* Resizable Split-Pane Workspace (22%–78%) */}
         <ResizableSplitPane
           storageKey={`kpeak_split_${unit.skill}_v2`}
           left={leftPaneNode}
           right={rightPaneNode}
           defaultLeftPercent={50}
-          heightOffsetPx={unit.skill === 'listening' ? 168 : 96}
+          heightOffsetPx={unit.skill === 'listening' ? 242 : 176}
         />
-
-        {/* Fixed h-12 Bottom Exam Navigator */}
-        <footer
-          id="exam-bottom-navigator"
-          className="sticky bottom-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-t px-3 sm:px-5"
-          style={{
-            backgroundColor: 'var(--exam-bg)',
-            borderColor: 'var(--exam-border)',
-          }}
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
-            <span className="shrink-0 rounded bg-[#F1F5F9] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              PART 1 · {Object.keys(answers).length}/{unit.questions.length}
-            </span>
-            <div className="flex items-center gap-1">
-              {unit.questions.map((q, idx) => {
-                const answered = Boolean(answers[q.id]);
-                const active = idx === activeQuestionIdx;
-                const right = submitted && isQuestionCorrect(q, answers[q.id]);
-                const wrong = submitted && !right;
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => scrollToQuestion(idx)}
-                    className={`flex h-7 min-w-7 items-center justify-center rounded-[4px] border font-mono text-[11px] font-bold transition-colors ${
-                      submitted
-                        ? right
-                          ? 'border-emerald-500 bg-emerald-500 text-white'
-                          : wrong
-                            ? 'border-rose-500 bg-rose-500 text-white'
-                            : 'border-slate-300'
-                        : active
-                          ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                          : answered
-                            ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5]'
-                            : 'border-slate-300 text-slate-600 hover:border-[#4F46E5]'
-                    }`}
-                  >
-                    {q.number}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => scrollToQuestion(activeQuestionIdx - 1)}
-              disabled={activeQuestionIdx <= 0}
-              aria-label="Câu trước"
-              className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white disabled:opacity-35"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToQuestion(activeQuestionIdx + 1)}
-              disabled={activeQuestionIdx >= unit.questions.length - 1}
-              aria-label="Câu tiếp theo"
-              className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white disabled:opacity-35"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-
-            {!submitted ? (
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                id="btn-submit-unit"
-                type="button"
-                onClick={handleSubmit}
-                className="ml-1 rounded-lg bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#4338CA]"
-              >
-                Nộp bài
-              </motion.button>
-            ) : (
-              <div className="ml-1 flex items-center gap-1.5">
-                {wrongCount > 0 && (
-                  <button
-                    id="btn-retry-wrong"
-                    type="button"
-                    onClick={handleRetryWrong}
-                    className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Làm lại sai</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleResetAll}
-                  className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
-                  style={{ borderColor: 'var(--exam-border)' }}
-                >
-                  Làm mới
-                </button>
-              </div>
-            )}
-          </div>
-        </footer>
 
         <DragOverlay>
           {activeDragData ? (
-            <div className="flex items-center gap-2 rounded-xl border border-[#4F46E5] bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-2xl">
-              <span className="font-mono text-[#4F46E5]">
+            <div className="flex items-center gap-2 rounded-xl border border-[#D97706] bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-2xl">
+              <span className="font-mono text-[#D97706]">
                 {activeDragData.key}
               </span>
               <span className="kr-text">{activeDragData.text}</span>
@@ -1705,11 +1531,11 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
         />
 
         {toast && (
-          <div className="fixed right-5 bottom-5 z-50 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-2xl">
+          <div className="fixed right-5 bottom-16 z-50 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-2xl">
             {toast}
           </div>
         )}
-      </div>
+      </RealExamShell>
     </DndContext>
   );
 };
