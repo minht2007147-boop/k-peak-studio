@@ -1,60 +1,67 @@
 import { useEffect, useState } from 'react';
-import Lenis from 'lenis';
-import { motion } from 'framer-motion';
-import { ArrowDown, Play } from 'lucide-react';
-import { AuroraCanvas } from './components/AuroraCanvas';
+import { ArrowRight, Award, BookOpen, ClipboardCheck, Headphones, X } from 'lucide-react';
+import { CommandPalette } from './components/CommandPalette';
 import { ExamRoom } from './components/ExamRoom';
-import { Navbar } from './components/Navbar';
-import { ProfileSrsDrawer } from './components/ProfileSrsDrawer';
-import { Scroll3DStage } from './components/Scroll3DStage';
-import { UnitLibrary, type LibraryFilter } from './components/UnitLibrary';
+import { GrammarView } from './components/GrammarView';
+import { Navbar, type MainNavTab } from './components/Navbar';
+import { SrsProfileView } from './components/SrsProfileView';
+import { TrackLibraryView } from './components/TrackLibraryView';
+import { UnitLibrary } from './components/UnitLibrary';
 import { UnitPackModal } from './components/UnitPackModal';
 import { useKPeakStore } from './hooks/useKPeakStore';
 import { useSpeech } from './hooks/useSpeech';
-import type { UnitPack } from './types';
+import type { ExamTheme, UnitPack } from './types';
 
 export function App() {
   const store = useKPeakStore();
   const speech = useSpeech();
 
+  const [activeTab, setActiveTab] = useState<MainNavTab>('library');
+  const [grammarInitialMode, setGrammarInitialMode] = useState<'guide' | 'exam'>('guide');
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
-  const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mockPickerOpen, setMockPickerOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
 
   const activeUnit: UnitPack | undefined = activeUnitId
     ? store.units.find((u) => u.id === activeUnitId)
     : undefined;
 
-  const loadedTrackCount = Object.keys(store.audioMetaMap).filter((k) =>
-    k.startsWith('track:'),
-  ).length;
+  const mockReading = store.units.find((u) => u.isMockExam && u.skill === 'reading');
+  const mockListening = store.units.find((u) => u.isMockExam && u.skill === 'listening');
 
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
   useEffect(() => {
     if (activeUnit) return;
-    const lenis = new Lenis({
-      duration: 1.15,
-      smoothWheel: true,
-    });
-
-    let rafId = 0;
-    const raf = (time: number) => {
-      lenis.raf(time);
-      rafId = window.requestAnimationFrame(raf);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setMockPickerOpen(false);
+      }
     };
-    rafId = window.requestAnimationFrame(raf);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      lenis.destroy();
-    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeUnit]);
 
-  const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+  const cycleTheme = () => {
+    const order: ExamTheme[] = ['paper', 'sepia', 'slate'];
+    const idx = order.indexOf(store.examTheme);
+    store.setExamTheme(order[(idx + 1) % order.length]);
+  };
+
+  const openUnit = (unit: UnitPack) => {
+    setActiveUnitId(unit.id);
+    window.scrollTo({ top: 0 });
+  };
+
+  const openGrammarExam = () => {
+    setGrammarInitialMode('exam');
+    setActiveTab('grammar');
+    setMockPickerOpen(false);
+    window.scrollTo({ top: 0 });
   };
 
   if (activeUnit) {
@@ -89,126 +96,211 @@ export function App() {
     );
   }
 
+  const appThemeClass =
+    store.examTheme === 'sepia'
+      ? 'app-theme-sepia'
+      : store.examTheme === 'slate'
+        ? 'app-theme-slate'
+        : 'app-theme-paper';
+
   return (
-    <div id="top" className="min-h-screen bg-[#06070A] text-zinc-100">
+    <div
+      className={`${appThemeClass} min-h-screen transition-colors duration-200`}
+      style={{
+        backgroundColor: 'var(--app-bg)',
+        color: 'var(--app-text)',
+      }}
+    >
       <Navbar
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          if (tab === 'grammar') setGrammarInitialMode('guide');
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        theme={store.examTheme}
+        onCycleTheme={cycleTheme}
         srsCount={store.srsCards.length}
-        loadedTrackCount={loadedTrackCount}
-        user={store.user}
-        onOpenTracks={() => {
-          setLibraryFilter('tracks');
-          scrollToSection('unit-library');
-        }}
-        onOpenProfile={() => setProfileOpen(true)}
-        onOpenStudio={() => setStudioOpen(true)}
+        onOpenSearch={() => setSearchOpen(true)}
+        onOpenMockPicker={() => setMockPickerOpen(true)}
       />
 
-      {/* 1. FULL 100vh MINIMALIST WOW HERO */}
-      <section className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 pt-16 sm:px-8">
-        <AuroraCanvas />
+      <main className="pb-16">
+        {(activeTab === 'library' ||
+          activeTab === 'reading' ||
+          activeTab === 'listening') && (
+          <UnitLibrary
+            mode={activeTab}
+            theme={store.examTheme}
+            units={store.units}
+            progressMap={store.progressMap}
+            audioMetaMap={store.audioMetaMap}
+            onOpenUnit={openUnit}
+            onOpenGrammarExam={openGrammarExam}
+            onOpenImportStudio={() => setStudioOpen(true)}
+          />
+        )}
 
-        <div className="relative z-10 mx-auto max-w-4xl text-center">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="kr-text mb-4 text-sm font-semibold tracking-[0.22em] text-zinc-300 uppercase"
-          >
-            경희 한국어 3
-          </motion.div>
+        {activeTab === 'grammar' && (
+          <GrammarView
+            initialMode={grammarInitialMode}
+            theme={store.examTheme}
+            onSpeakText={speech.speakText}
+            speakingId={speech.speakingId}
+            onRecordHistory={store.recordHistory}
+          />
+        )}
 
-          <motion.h1
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl md:text-7xl"
-          >
-            K-Peak Studio
-          </motion.h1>
+        {activeTab === 'tracks' && (
+          <TrackLibraryView
+            theme={store.examTheme}
+            audioMetaMap={store.audioMetaMap}
+            bookmarkedTracks={store.bookmarkedTracks}
+            onToggleBookmark={store.toggleTrackBookmark}
+            onImportTrackFolder={store.importTrackFolder}
+            onSpeakText={speech.speakText}
+            onStopSpeech={speech.stop}
+          />
+        )}
 
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-            className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-zinc-300 sm:text-lg"
-          >
-            Phòng luyện thực chiến trọn bộ <strong className="font-semibold text-white">Đọc 3</strong>,{' '}
-            <strong className="font-semibold text-white">Nghe 3 Full Audio (160 Tracks)</strong> và{' '}
-            <strong className="font-semibold text-white">Ngữ pháp 3</strong> chuẩn giáo trình Đại học Kyunghee.
-          </motion.p>
+        {activeTab === 'srs' && (
+          <SrsProfileView
+            theme={store.examTheme}
+            user={store.user}
+            syncState={store.syncState}
+            authMessage={store.authMessage}
+            standaloneSignInUrl={store.standaloneSignInUrl}
+            onSignInGoogle={store.handleSignInGoogle}
+            onSignOut={store.handleSignOut}
+            units={store.units}
+            progressMap={store.progressMap}
+            srsCards={store.srsCards}
+            bookmarkedTracks={store.bookmarkedTracks}
+            history={store.history}
+            onRateSrs={store.rateSrsCard}
+            onDeleteSrs={store.deleteSrsCard}
+            onSpeakText={speech.speakText}
+            speakingId={speech.speakingId}
+            onOpenImportStudio={() => setStudioOpen(true)}
+          />
+        )}
+      </main>
 
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row"
+      {/* Command Palette (Ctrl+K) */}
+      <CommandPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        units={store.units}
+        onSelectUnit={openUnit}
+        onJumpGrammar={() => setActiveTab('grammar')}
+        onJumpTrack={() => setActiveTab('tracks')}
+      />
+
+      {/* Quick Mock Exam Picker Modal (Thi thử ngay ->) */}
+      {mockPickerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          onClick={() => setMockPickerOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
           >
-            <button
-              id="btn-hero-start"
-              type="button"
-              onClick={() => scrollToSection('unit-library')}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-bold text-zinc-950 transition-all hover:bg-zinc-200 active:scale-[0.98] sm:w-auto"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              Vào phòng luyện ngay
-            </button>
-            <button
-              id="btn-hero-preview"
-              type="button"
-              onClick={() => scrollToSection('stage-3d')}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-7 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition-all hover:border-white/30 hover:bg-white/[0.09] sm:w-auto"
-            >
-              Xem phòng thi 3D
-              <ArrowDown className="h-4 w-4" />
-            </button>
-          </motion.div>
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <Award className="h-4 w-4 text-[#4F46E5]" />
+                <h3 className="text-sm font-bold text-[#0F172A]">
+                  Chọn Đề thi Tổng hợp Kyunghee 3
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMockPickerOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 p-5">
+              {mockReading && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMockPickerOpen(false);
+                    openUnit(mockReading);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-50/40"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
+                      <BookOpen className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="text-sm font-bold text-[#0F172A]">
+                        Đề thi Tổng hợp Đọc 3
+                      </div>
+                      <div className="font-mono text-xs text-[#64748B]">
+                        MOCK-R3 · 30 phút · 15 câu
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                </button>
+              )}
+
+              {mockListening && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMockPickerOpen(false);
+                    openUnit(mockListening);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-50/40"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
+                      <Headphones className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="text-sm font-bold text-[#0F172A]">
+                        Đề thi Tổng hợp Nghe 3
+                      </div>
+                      <div className="font-mono text-xs text-[#64748B]">
+                        MOCK-L3 · 25 phút · 15 câu
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={openGrammarExam}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-50/40"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F3E8FF] text-[#7E22CE]">
+                    <ClipboardCheck className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <div className="text-sm font-bold text-[#0F172A]">
+                      Đề thi Tổng hợp Ngữ pháp 3
+                    </div>
+                    <div className="font-mono text-xs text-[#64748B]">
+                      MOCK-G3 · 25 phút · 25 câu
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
+      )}
 
-      {/* 2. SCROLL-DRIVEN 3D STAGE */}
-      <Scroll3DStage />
-
-      {/* 3. KYUNGHEE 3 UNIT LIBRARY + GRAMMAR 3 + FULL 160 TRACKS */}
-      <UnitLibrary
-        filter={libraryFilter}
-        onChangeFilter={setLibraryFilter}
-        units={store.units}
-        progressMap={store.progressMap}
-        audioMetaMap={store.audioMetaMap}
-        bookmarkedTracks={store.bookmarkedTracks}
-        onToggleBookmark={store.toggleTrackBookmark}
-        onImportTrackFolder={store.importTrackFolder}
-        onOpenUnit={(unit) => {
-          setActiveUnitId(unit.id);
-          window.scrollTo({ top: 0 });
-        }}
-        onSpeakText={speech.speakText}
-        onStopSpeech={speech.stop}
-        speakingId={speech.speakingId}
-        onRecordGrammarHistory={store.recordHistory}
-      />
-
-      {/* DRAWERS & MODALS */}
-      <ProfileSrsDrawer
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        user={store.user}
-        syncState={store.syncState}
-        authMessage={store.authMessage}
-        standaloneSignInUrl={store.standaloneSignInUrl}
-        onSignInGoogle={store.handleSignInGoogle}
-        onSignOut={store.handleSignOut}
-        units={store.units}
-        progressMap={store.progressMap}
-        srsCards={store.srsCards}
-        bookmarkedTracks={store.bookmarkedTracks}
-        history={store.history}
-        onRateSrs={store.rateSrsCard}
-        onDeleteSrs={store.deleteSrsCard}
-        onSpeakText={speech.speakText}
-        speakingId={speech.speakingId}
-      />
-
+      {/* Import Studio Modal */}
       <UnitPackModal
         open={studioOpen}
         onClose={() => setStudioOpen(false)}

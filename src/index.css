@@ -8,6 +8,7 @@
 
   html {
     font-family: var(--font-ui);
+    scroll-behavior: smooth;
   }
 }
 
@@ -15,6 +16,36 @@
   font-family: var(--font-kr);
   word-break: keep-all;
   overflow-wrap: break-word;
+}
+
+/* ==========================================================================
+   APP PAGE THEMES: Ivory (default) · Sepia · Slate
+   ========================================================================== */
+.app-theme-paper {
+  --app-bg: #f8f9fc;
+  --app-card: #ffffff;
+  --app-surface: #f1f5f9;
+  --app-border: #e5e7eb;
+  --app-text: #0f172a;
+  --app-muted: #64748b;
+}
+
+.app-theme-sepia {
+  --app-bg: #f7f3e9;
+  --app-card: #fcfaf4;
+  --app-surface: #efe9da;
+  --app-border: #dfd6c3;
+  --app-text: #2c241b;
+  --app-muted: #6b5b49;
+}
+
+.app-theme-slate {
+  --app-bg: #16181d;
+  --app-card: #1e2128;
+  --app-surface: #262a33;
+  --app-border: #2e3340;
+  --app-text: #f1f5f9;
+  --app-muted: #94a3b8;
 }
 
 /* ==========================================================================
@@ -37,41 +68,41 @@
   transition: background-color 140ms ease, color 140ms ease;
 }
 
-/* Theme: Paper Real (#FFFFFF) */
+/* Exam Theme: Paper Real (#FFFFFF) */
 .exam-theme-paper {
   --exam-bg: #ffffff;
-  --exam-surface: #fafafa;
-  --exam-border: #e4e4e7;
-  --exam-text: #18181b;
-  --exam-muted: #52525b;
-  --hl1-bg: rgba(217, 119, 6, 0.24);
-  --hl1-text: inherit;
+  --exam-surface: #f8fafc;
+  --exam-border: #e2e8f0;
+  --exam-text: #1e293b;
+  --exam-muted: #64748b;
+  --hl1-bg: #fef08a;
+  --hl1-text: #1e293b;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
 
-/* Theme: Warm Sepia (#F7F3E9) */
+/* Exam Theme: Warm Sepia (#F7F3E9) */
 .exam-theme-sepia {
   --exam-bg: #f7f3e9;
   --exam-surface: #efe9da;
   --exam-border: #dfd6c3;
   --exam-text: #2c241b;
   --exam-muted: #6b5b49;
-  --hl1-bg: rgba(180, 83, 9, 0.25);
-  --hl1-text: inherit;
+  --hl1-bg: rgba(234, 179, 8, 0.32);
+  --hl1-text: #2c241b;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
 
-/* Theme: Soft Slate (#16181D) */
+/* Exam Theme: Soft Slate (#16181D) */
 .exam-theme-slate {
   --exam-bg: #16181d;
-  --exam-surface: #1d2027;
-  --exam-border: #2c303a;
-  --exam-text: #e4e4e7;
-  --exam-muted: #a1a1aa;
-  --hl1-bg: rgba(245, 158, 11, 0.28);
-  --hl1-text: #fef3c7;
+  --exam-surface: #1e2128;
+  --exam-border: #2e3340;
+  --exam-text: #e2e8f0;
+  --exam-muted: #94a3b8;
+  --hl1-bg: rgba(250, 204, 21, 0.28);
+  --hl1-text: #fef9c3;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
@@ -94,15 +125,15 @@
 /* Evidence Spotlight 2-second flash */
 @keyframes evidenceSpotlight {
   0% {
-    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65);
-    background-color: rgba(251, 191, 36, 0.38);
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.55);
+    background-color: #fef08a;
   }
   45% {
-    box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.22);
-    background-color: rgba(244, 63, 94, 0.22);
+    box-shadow: 0 0 0 6px rgba(79, 70, 229, 0.18);
+    background-color: rgba(79, 70, 229, 0.14);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0);
     background-color: transparent;
   }
 }
@@ -112,20 +143,19 @@
   animation: evidenceSpotlight 2s ease-out forwards;
 }
 
-/* Subtle note indicator dot without shifting text */
 .hl-note-dot {
   display: inline-block;
   width: 5px;
   height: 5px;
   border-radius: 9999px;
-  background-color: #f43f5e;
+  background-color: #4f46e5;
   vertical-align: super;
   margin-left: 1px;
   margin-right: 1px;
   pointer-events: none;
 }
 
-/* Smooth custom scrollbars */
+/* Clean scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -136,10 +166,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: rgba(113, 113, 122, 0.35);
+  background-color: rgba(148, 163, 184, 0.45);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(113, 113, 122, 0.55);
+  background-color: rgba(100, 116, 139, 0.65);
 }

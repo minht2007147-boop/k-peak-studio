@@ -295,7 +295,7 @@ export const ListeningPlayer: React.FC<ListeningPlayerProps> = ({
               <button
                 type="button"
                 onClick={togglePlay}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-rose-600 text-white shadow-xs transition-transform hover:bg-rose-500 active:scale-95"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xs transition-transform hover:bg-indigo-500 active:scale-95"
                 title="Phát / Dừng (Space)"
               >
                 {isPlaying ? (
@@ -333,7 +333,7 @@ export const ListeningPlayer: React.FC<ListeningPlayerProps> = ({
                 id="btn-tts-fallback-play"
                 type="button"
                 onClick={togglePlay}
-                className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-500"
+                className="inline-flex items-center gap-2 rounded-full bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-500"
               >
                 <Volume2 className="h-3.5 w-3.5" />
                 {speakingId ? 'Dừng đọc TTS (Space)' : 'Nghe TTS ko-KR (Space)'}
@@ -345,7 +345,7 @@ export const ListeningPlayer: React.FC<ListeningPlayerProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-100"
                 style={{ borderColor: 'var(--exam-border)' }}
               >
-                <Upload className="h-3.5 w-3.5 text-rose-500" />
+                <Upload className="h-3.5 w-3.5 text-indigo-500" />
                 Gắn {audioFileName || `Track ${trackNumber ?? ''}.mp3`}
               </button>
             </div>
@@ -393,7 +393,7 @@ export const ListeningPlayer: React.FC<ListeningPlayerProps> = ({
                       inLoop
                         ? 'bg-amber-500'
                         : played
-                          ? 'bg-rose-600'
+                          ? 'bg-indigo-600'
                           : 'bg-zinc-400/40'
                     }`}
                     style={{ height: `${Math.max(5, Math.round(h * 0.28))}px` }}
@@ -420,7 +420,7 @@ export const ListeningPlayer: React.FC<ListeningPlayerProps> = ({
                 onClick={() => setSpeed(s)}
                 className={`rounded-md px-1.5 py-1 font-semibold transition-colors ${
                   speed === s
-                    ? 'bg-rose-600 text-white'
+                    ? 'bg-indigo-600 text-white'
                     : 'opacity-70 hover:opacity-100'
                 }`}
               >

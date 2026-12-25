@@ -194,7 +194,7 @@ const CrossPaneSlotBox: React.FC<{
               isLockedCorrect
                 ? 'bg-emerald-500 text-white'
                 : isSelected
-                  ? 'bg-rose-600 text-white'
+                  ? 'bg-indigo-600 text-white'
                   : 'bg-zinc-900 text-white dark:bg-zinc-700'
             }`}
           >
@@ -627,7 +627,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                     onClick={() => onChangeTheme(t.id)}
                     className={`rounded-lg px-2.5 py-1 transition-colors ${
                       examTheme === t.id
-                        ? 'bg-rose-600 text-white'
+                        ? 'bg-indigo-600 text-white'
                         : 'opacity-70 hover:opacity-100'
                     }`}
                   >
@@ -660,7 +660,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                   id="btn-submit-unit"
                   type="button"
                   onClick={handleSubmit}
-                  className="rounded-xl bg-rose-600 px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-rose-500"
+                  className="rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-indigo-700"
                 >
                   Nộp bài
                 </button>
@@ -812,7 +812,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                       onClick={() => setListeningLeftTab('notes')}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
                         listeningLeftTab === 'notes'
-                          ? 'bg-rose-600 text-white'
+                          ? 'bg-indigo-600 text-white'
                           : 'opacity-70 hover:opacity-100'
                       }`}
                     >
@@ -825,7 +825,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                       onClick={() => setListeningLeftTab('transcript')}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
                         listeningLeftTab === 'transcript'
-                          ? 'bg-rose-600 text-white'
+                          ? 'bg-indigo-600 text-white'
                           : 'opacity-70 hover:opacity-100'
                       }`}
                     >
@@ -971,7 +971,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                           }
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <span className="kr-text rounded-md bg-rose-600/15 px-2 py-0.5 text-xs font-bold text-rose-500">
+                            <span className="kr-text rounded-md bg-indigo-600/15 px-2 py-0.5 text-xs font-bold text-rose-500">
                               {line.speaker}
                             </span>
                             <button
@@ -1104,7 +1104,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                       : 'Kho thẻ thông tin nghe (Kéo sang cột trái)'}
                   </span>
                   {selectedSlotId && (
-                    <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                    <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
                       Đang chọn ô [{slotToQuestion[selectedSlotId]?.number}]
                     </span>
                   )}
@@ -1155,7 +1155,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="flex h-6 min-w-6 items-center justify-center rounded-md bg-rose-600 px-1.5 text-xs font-bold text-white">
+                        <span className="flex h-6 min-w-6 items-center justify-center rounded-md bg-indigo-600 px-1.5 text-xs font-bold text-white">
                           {q.number}
                         </span>
                         <span className="text-[11px] font-semibold uppercase opacity-60">

@@ -1,239 +1,434 @@
-import React, { useMemo } from 'react';
-import { motion } from 'framer-motion';
+import React, { useMemo, useState } from 'react';
 import {
-  ArrowUpRight,
-  Award,
-  BookOpen,
-  CheckCircle2,
+  ArrowRight,
   Clock,
-  Headphones,
-  Volume2,
+  Eye,
+  FolderUp,
 } from 'lucide-react';
 import type { StoredAudioMeta } from '../engines/audioIndexedDB';
-import type { UnitPack, UnitProgress } from '../types';
-import { GrammarView } from './GrammarView';
-import { TrackLibraryView } from './TrackLibraryView';
-
-export type LibraryFilter =
-  | 'all'
-  | 'reading'
-  | 'listening'
-  | 'mock'
-  | 'grammar'
-  | 'tracks';
+import type { ExamTheme, UnitPack, UnitProgress } from '../types';
+import { UnitPreviewModal } from './UnitPreviewModal';
 
 interface UnitLibraryProps {
-  filter: LibraryFilter;
-  onChangeFilter: (f: LibraryFilter) => void;
+  mode: 'library' | 'reading' | 'listening';
+  theme: ExamTheme;
   units: UnitPack[];
   progressMap: Record<string, UnitProgress>;
   audioMetaMap: Record<string, StoredAudioMeta>;
-  bookmarkedTracks: number[];
-  onToggleBookmark: (trackNumber: number) => void;
-  onImportTrackFolder: (
-    files: FileList | File[],
-    onProgress?: (done: number, total: number, matched: number) => void,
-  ) => Promise<{ imported: number; skipped: number; trackNumbers: number[] }>;
   onOpenUnit: (unit: UnitPack) => void;
-  onSpeakText: (text: string, rate?: number, id?: string, onEnd?: () => void) => void;
-  onStopSpeech: () => void;
-  speakingId: string | null;
-  onRecordGrammarHistory: (item: {
-    unitId: string;
-    unitTitle: string;
-    skill: 'grammar';
-    correct: number;
-    total: number;
-    scorePercent: number;
-    durationSec: number;
-  }) => void;
+  onOpenGrammarExam: () => void;
+  onOpenImportStudio: () => void;
 }
 
-const FILTER_TABS: { id: LibraryFilter; label: string }[] = [
-  { id: 'all', label: 'Tất cả' },
-  { id: 'reading', label: '읽기 3 (10 Bài Đọc)' },
-  { id: 'listening', label: '듣기 3 (10 Bài Nghe)' },
-  { id: 'mock', label: 'Đề thi Tổng hợp' },
-  { id: 'grammar', label: 'Ngữ pháp 3' },
-  { id: 'tracks', label: 'Full Audio Track' },
-];
+type ReadingQuickFilter = 'all' | '1-5' | '6-10' | 'unstarted';
+
+function getUnitCode(unit: UnitPack): string {
+  if (unit.isMockExam) {
+    return unit.skill === 'reading' ? 'MOCK-R3' : 'MOCK-L3';
+  }
+  const prefix = unit.skill === 'reading' ? 'KH3-R' : 'KH3-L';
+  return `${prefix}${String(unit.unitNumber).padStart(2, '0')}`;
+}
+
+function getCardDescription(unit: UnitPack): string {
+  const types: string[] = [];
+  if (unit.questions.some((q) => q.type === 'cross_pane_match')) {
+    types.push('Kéo thả xuyên cột');
+  }
+  if (unit.questions.some((q) => q.type === 'mcq')) {
+    types.push('Trắc nghiệm');
+  }
+  if (unit.questions.some((q) => q.type === 'ox')) {
+    types.push('Đúng/Sai O·X');
+  }
+  return `${unit.titleVn} · ${types.join(' · ')}`;
+}
 
 export const UnitLibrary: React.FC<UnitLibraryProps> = ({
-  filter,
-  onChangeFilter,
+  mode,
+  theme,
   units,
   progressMap,
   audioMetaMap,
-  bookmarkedTracks,
-  onToggleBookmark,
-  onImportTrackFolder,
   onOpenUnit,
-  onSpeakText,
-  onStopSpeech,
-  speakingId,
-  onRecordGrammarHistory,
+  onOpenGrammarExam,
+  onOpenImportStudio,
 }) => {
-  const filteredUnits = useMemo(() => {
-    return units.filter((u) => {
-      if (filter === 'reading') return u.skill === 'reading' && !u.isMockExam;
-      if (filter === 'listening') return u.skill === 'listening' && !u.isMockExam;
-      if (filter === 'mock') return Boolean(u.isMockExam);
+  const [readingFilter, setReadingFilter] = useState<ReadingQuickFilter>('all');
+  const [previewTarget, setPreviewTarget] = useState<{
+    unit: UnitPack;
+    code: string;
+  } | null>(null);
+
+  const isSlate = theme === 'slate';
+
+  const mockReading = units.find((u) => u.isMockExam && u.skill === 'reading');
+  const mockListening = units.find((u) => u.isMockExam && u.skill === 'listening');
+
+  const readingUnits = useMemo(
+    () =>
+      units
+        .filter((u) => u.skill === 'reading' && !u.isMockExam)
+        .sort((a, b) => a.unitNumber - b.unitNumber),
+    [units],
+  );
+
+  const listeningUnits = useMemo(
+    () =>
+      units
+        .filter((u) => u.skill === 'listening' && !u.isMockExam)
+        .sort((a, b) => a.unitNumber - b.unitNumber),
+    [units],
+  );
+
+  const filteredReading = useMemo(() => {
+    return readingUnits.filter((u) => {
+      if (readingFilter === '1-5') return u.unitNumber >= 1 && u.unitNumber <= 5;
+      if (readingFilter === '6-10') return u.unitNumber >= 6 && u.unitNumber <= 10;
+      if (readingFilter === 'unstarted') {
+        const p = progressMap[u.id];
+        return !p || p.status === 'not_started';
+      }
       return true;
     });
-  }, [units, filter]);
+  }, [readingUnits, readingFilter, progressMap]);
 
-  return (
-    <section
-      id="unit-library"
-      className="mx-auto max-w-6xl px-5 pt-8 pb-32 sm:px-8"
-    >
-      <div className="flex flex-col justify-between gap-6 border-b border-white/10 pb-8">
+  const cardBase = isSlate
+    ? 'border-[#2E3340] bg-[#1E2128] hover:border-indigo-400/60'
+    : 'border-[#E5E7EB] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] hover:border-indigo-300 hover:shadow-[0_8px_24px_rgba(79,70,229,0.08)]';
+
+  const renderStandardCard = (
+    unit: UnitPack,
+    options?: {
+      badgeText: string;
+      badgeStyle: string;
+      flagshipBorder?: boolean;
+      ctaLabel?: string;
+    },
+  ) => {
+    const code = getUnitCode(unit);
+    const prog = progressMap[unit.id];
+    const hasMp3 =
+      unit.skill === 'listening' &&
+      Boolean(
+        audioMetaMap[`unit:${unit.id}`] ||
+          (unit.trackNumber && audioMetaMap[`track:${unit.trackNumber}`]),
+      );
+
+    const badgeText =
+      options?.badgeText ??
+      (unit.skill === 'reading' ? 'ĐỌC 3 · 읽기' : 'NGHE 3 · 듣기');
+    const badgeStyle =
+      options?.badgeStyle ??
+      (unit.skill === 'reading'
+        ? 'bg-[#DCFCE7] text-[#15803D]'
+        : 'bg-[#FEF3C7] text-[#B45309]');
+
+    return (
+      <div
+        key={unit.id}
+        id={`unit-card-${unit.id}`}
+        className={`flex flex-col justify-between rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-0.5 ${
+          options?.flagshipBorder
+            ? isSlate
+              ? 'border-indigo-500/60 bg-[#1E2128] ring-1 ring-indigo-500/30'
+              : 'border-sky-300/90 bg-white shadow-[0_4px_16px_rgba(79,70,229,0.07)] ring-1 ring-indigo-100 hover:border-indigo-400'
+            : cardBase
+        }`}
+      >
         <div>
-          <p className="text-xs font-semibold tracking-[0.2em] text-zinc-400 uppercase">
-            Kho đề & Luyện tập Kyunghee 3
+          {/* Row 1: Pastel Badge | Monospace Code */}
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeStyle}`}
+            >
+              {badgeText}
+              {hasMp3 && (
+                <span
+                  className="h-2 w-2 rounded-full bg-emerald-500"
+                  title="Đã gắn file MP3 gốc"
+                />
+              )}
+            </span>
+            <span className="font-mono text-xs font-medium text-[#64748B]">
+              {code}
+            </span>
+          </div>
+
+          {/* Row 2: Bold Title */}
+          <h3
+            className={`kr-text mt-3 line-clamp-2 text-[16px] leading-snug font-bold ${
+              isSlate ? 'text-white' : 'text-[#0F172A]'
+            }`}
+          >
+            {unit.titleKr}
+          </h3>
+
+          {/* Row 3: Short Description */}
+          <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-[#64748B]">
+            {getCardDescription(unit)}
           </p>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            Trọn bộ Đọc 3 · Nghe 3 (160 Tracks) · Ngữ pháp 3
-          </h2>
+
+          {/* Row 4: Meta */}
+          <div className="mt-4 flex items-center justify-between gap-2 text-xs text-[#64748B]">
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 opacity-75" />
+              {unit.estimatedMinutes} phút · {unit.questions.length} câu
+            </span>
+            <span className="kr-text font-mono text-[11px] text-[#64748B]">
+              {unit.isMockExam
+                ? 'Kyunghee 3'
+                : `${unit.unitNumber}과 · Kyunghee 3`}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {FILTER_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              id={`library-filter-${tab.id}`}
-              type="button"
-              onClick={() => onChangeFilter(tab.id)}
-              className={`rounded-full px-4 py-2 text-xs font-semibold transition-all ${
-                filter === tab.id
-                  ? 'bg-white text-zinc-950'
-                  : 'border border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/20 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Hairline Divider & Row 5 Footer */}
+        <div
+          className={`mt-4 flex items-center justify-between border-t pt-3 ${
+            isSlate ? 'border-[#2E3340]' : 'border-slate-100'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewTarget({ unit, code })}
+            className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
+              isSlate
+                ? 'text-slate-400 hover:text-white'
+                : 'text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
+            <Eye className="h-3.5 w-3.5" />
+            <span>
+              {prog?.bestScore !== undefined
+                ? `Cao nhất ${prog.bestScore}%`
+                : 'Xem cấu trúc'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenUnit(unit)}
+            className="inline-flex items-center gap-1 rounded-full bg-[#4F46E5] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4338CA]"
+          >
+            <span>{options?.ctaLabel ?? (unit.isMockExam ? 'Vào thi' : 'Luyện tập')}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
+    );
+  };
 
-      {filter === 'grammar' ? (
-        <GrammarView
-          onSpeakText={onSpeakText}
-          speakingId={speakingId}
-          onRecordHistory={onRecordGrammarHistory}
-        />
-      ) : filter === 'tracks' ? (
-        <TrackLibraryView
-          audioMetaMap={audioMetaMap}
-          bookmarkedTracks={bookmarkedTracks}
-          onToggleBookmark={onToggleBookmark}
-          onImportTrackFolder={onImportTrackFolder}
-          onSpeakText={onSpeakText}
-          onStopSpeech={onStopSpeech}
-        />
-      ) : (
-        <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2">
-          {filteredUnits.map((unit) => {
-            const prog = progressMap[unit.id];
-            const isCompleted = prog?.status === 'completed';
-            const isInProgress = prog?.status === 'in_progress';
-            const hasMp3 = Boolean(
-              audioMetaMap[`unit:${unit.id}`] ||
-                (unit.trackNumber && audioMetaMap[`track:${unit.trackNumber}`]),
-            );
-
-            return (
-              <motion.button
-                key={unit.id}
-                id={`unit-card-${unit.id}`}
-                type="button"
-                whileHover={{ y: -5 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-                onClick={() => onOpenUnit(unit)}
-                className={`group relative flex flex-col justify-between rounded-3xl border p-6 text-left transition-colors ${
-                  unit.isMockExam
-                    ? 'border-rose-500/35 bg-gradient-to-b from-rose-500/12 to-white/[0.02] hover:border-rose-400/60'
-                    : 'border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.02] hover:border-white/25 hover:from-white/[0.08]'
+  return (
+    <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      {/* SECTION 1: ĐỀ THI TỔNG HỢP KYUNGHEE 3 (Only in 'library' overview) */}
+      {mode === 'library' && (
+        <section aria-labelledby="sec-mock-exams">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1
+                id="sec-mock-exams"
+                className={`text-xl font-extrabold tracking-tight sm:text-2xl ${
+                  isSlate ? 'text-white' : 'text-[#0F172A]'
                 }`}
               >
-                <div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {unit.isMockExam ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white">
-                          <Award className="h-3.5 w-3.5" />
-                          Đề thi Tổng hợp
-                        </span>
-                      ) : (
-                        <span className="kr-text rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-xs font-bold text-white">
-                          {unit.unitNumber}과
-                        </span>
-                      )}
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                          unit.skill === 'reading'
-                            ? 'bg-sky-500/15 text-sky-300'
-                            : 'bg-rose-500/15 text-rose-300'
-                        }`}
-                      >
-                        {unit.skill === 'reading' ? (
-                          <BookOpen className="h-3.5 w-3.5" />
-                        ) : (
-                          <Headphones className="h-3.5 w-3.5" />
-                        )}
-                        {unit.skill === 'reading' ? '읽기 3 · Đọc' : '듣기 3 · Nghe'}
-                      </span>
-                    </div>
+                Đề thi Tổng hợp Kyunghee 3
+              </h1>
+              <p className="mt-1 text-sm text-[#64748B]">
+                Mô phỏng kỳ thi học phần chuẩn bấm giờ · Chấm điểm & nhảy dẫn chứng tức thì
+              </p>
+            </div>
+            <span className="font-mono text-xs font-semibold text-[#64748B]">
+              3 đề thi chuẩn
+            </span>
+          </div>
 
-                    <ArrowUpRight className="h-4 w-4 text-zinc-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />
-                  </div>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {mockReading &&
+              renderStandardCard(mockReading, {
+                badgeText: 'ĐỀ THI CHUẨN',
+                badgeStyle: 'bg-[#E0F2FE] text-[#0284C7]',
+                flagshipBorder: true,
+                ctaLabel: 'Vào thi',
+              })}
 
-                  <h3 className="kr-text mt-5 text-xl font-bold tracking-tight text-white">
-                    {unit.titleKr}
-                  </h3>
-                  <p className="mt-1.5 text-sm text-zinc-400">{unit.titleVn}</p>
+            {mockListening &&
+              renderStandardCard(mockListening, {
+                badgeText: 'FULL AUDIO',
+                badgeStyle: 'bg-[#FEF3C7] text-[#B45309]',
+                ctaLabel: 'Vào thi',
+              })}
+
+            {/* Grammar 3 Mock Card (MOCK-G3) */}
+            <div
+              id="unit-card-mock-grammar"
+              className={`flex flex-col justify-between rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-0.5 ${cardBase}`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center rounded-full bg-[#F3E8FF] px-2.5 py-0.5 text-xs font-semibold text-[#7E22CE]">
+                    TRỌNG TÂM
+                  </span>
+                  <span className="font-mono text-xs font-medium text-[#64748B]">
+                    MOCK-G3
+                  </span>
                 </div>
 
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4 text-xs">
-                  <div className="flex items-center gap-3 text-zinc-400">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" />
-                      {unit.estimatedMinutes} phút · {unit.questions.length} câu
-                    </span>
-                    {unit.skill === 'listening' && (
-                      <span
-                        className={`inline-flex items-center gap-1 ${
-                          hasMp3 ? 'text-emerald-400' : 'text-zinc-500'
-                        }`}
-                      >
-                        <Volume2 className="h-3.5 w-3.5" />
-                        {hasMp3
-                          ? `MP3 gốc (Track ${unit.trackNumber ?? ''})`
-                          : `Track ${unit.trackNumber ?? ''} · TTS`}
-                      </span>
-                    )}
-                  </div>
+                <h3
+                  className={`kr-text mt-3 line-clamp-2 text-[16px] leading-snug font-bold ${
+                    isSlate ? 'text-white' : 'text-[#0F172A]'
+                  }`}
+                >
+                  경희 한국어 문법 3 종합 모의고사
+                </h3>
 
-                  <div>
-                    {isCompleted ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 font-semibold text-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Cao nhất: {prog.bestScore ?? 0}%
-                      </span>
-                    ) : isInProgress ? (
-                      <span className="rounded-full bg-amber-500/15 px-3 py-1 font-semibold text-amber-300">
-                        Đang làm dở
-                      </span>
-                    ) : (
-                      <span className="text-zinc-500">Chưa làm</span>
-                    )}
-                  </div>
+                <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-[#64748B]">
+                  Đề thi Tổng hợp Ngữ pháp 3 · Ngữ cảnh · Hội thoại A–B · Tìm câu sai · Nối câu
+                </p>
+
+                <div className="mt-4 flex items-center justify-between gap-2 text-xs text-[#64748B]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 opacity-75" />
+                    25 phút · 25 câu
+                  </span>
+                  <span className="font-mono text-[11px] text-[#64748B]">
+                    1과–10과 · Kyunghee 3
+                  </span>
                 </div>
-              </motion.button>
-            );
-          })}
-        </div>
+              </div>
+
+              <div
+                className={`mt-4 flex items-center justify-between border-t pt-3 ${
+                  isSlate ? 'border-[#2E3340]' : 'border-slate-100'
+                }`}
+              >
+                <span className="text-xs font-medium text-[#64748B]">
+                  28 cấu trúc cốt lõi
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenGrammarExam}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#4F46E5] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4338CA]"
+                >
+                  <span>Vào thi</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
       )}
-    </section>
+
+      {/* SECTION 2: LUYỆN ĐỌC HIỂU TỪNG BÀI (읽기 3 — 10 BÀI) */}
+      {(mode === 'library' || mode === 'reading') && (
+        <section aria-labelledby="sec-reading-units">
+          <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h2
+                  id="sec-reading-units"
+                  className={`text-lg font-extrabold tracking-tight sm:text-xl ${
+                    isSlate ? 'text-white' : 'text-[#0F172A]'
+                  }`}
+                >
+                  Luyện Đọc hiểu từng bài (<span className="kr-text">읽기 3</span>)
+                </h2>
+                <span className="rounded-full bg-[#DCFCE7] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#15803D]">
+                  {readingUnits.length} bài
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-[#64748B]">
+                Highlight 2 tầng 0px giật chữ · Kéo thả tiêu đề xuyên cột · Nhảy dẫn chứng Spotlight
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'Tất cả' },
+                  { id: '1-5', label: '1과–5과' },
+                  { id: '6-10', label: '6과–10과' },
+                  { id: 'unstarted', label: 'Chưa làm' },
+                ] as { id: ReadingQuickFilter; label: string }[]
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setReadingFilter(f.id)}
+                  className={`kr-text rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    readingFilter === f.id
+                      ? 'bg-[#4F46E5] text-white'
+                      : isSlate
+                        ? 'border border-[#2E3340] bg-[#1E2128] text-slate-300 hover:text-white'
+                        : 'border border-[#E5E7EB] bg-white text-[#64748B] hover:border-indigo-300 hover:text-[#0F172A]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {filteredReading.map((unit) => renderStandardCard(unit))}
+          </div>
+        </section>
+      )}
+
+      {/* SECTION 3: LUYỆN NGHE HIỂU TỪNG BÀI (듣기 3 — 10 BÀI) */}
+      {(mode === 'library' || mode === 'listening') && (
+        <section aria-labelledby="sec-listening-units">
+          <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h2
+                  id="sec-listening-units"
+                  className={`text-lg font-extrabold tracking-tight sm:text-xl ${
+                    isSlate ? 'text-white' : 'text-[#0F172A]'
+                  }`}
+                >
+                  Luyện Nghe hiểu từng bài (<span className="kr-text">듣기 3</span>)
+                </h2>
+                <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#B45309]">
+                  {listeningUnits.length} bài
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-[#64748B]">
+                Phiếu ghi chú & sơ đồ kéo thả · Lời thoại song ngữ Shadowing · Chấm xanh = đã có MP3 gốc
+              </p>
+            </div>
+
+            <button
+              id="btn-section-import-mp3"
+              type="button"
+              onClick={onOpenImportStudio}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors ${
+                isSlate
+                  ? 'border-[#2E3340] bg-[#1E2128] text-slate-200 hover:border-indigo-400'
+                  : 'border-[#E5E7EB] bg-white text-[#334155] shadow-2xs hover:border-indigo-300 hover:text-[#4F46E5]'
+              }`}
+            >
+              <FolderUp className="h-3.5 w-3.5 text-[#4F46E5]" />
+              + Nạp thư mục MP3
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {listeningUnits.map((unit) => renderStandardCard(unit))}
+          </div>
+        </section>
+      )}
+
+      {/* Preview Structure Modal */}
+      <UnitPreviewModal
+        unit={previewTarget?.unit ?? null}
+        code={previewTarget?.code ?? ''}
+        progress={
+          previewTarget ? progressMap[previewTarget.unit.id] : undefined
+        }
+        onClose={() => setPreviewTarget(null)}
+        onStart={onOpenUnit}
+      />
+    </div>
   );
 };

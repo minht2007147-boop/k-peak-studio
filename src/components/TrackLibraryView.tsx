@@ -17,8 +17,10 @@ import {
   resolveAudioSource,
   type ResolvedAudioSource,
 } from '../engines/audioResolver';
+import type { ExamTheme } from '../types';
 
 interface TrackLibraryViewProps {
+  theme: ExamTheme;
   audioMetaMap: Record<string, StoredAudioMeta>;
   bookmarkedTracks: number[];
   onToggleBookmark: (trackNumber: number) => void;
@@ -33,6 +35,7 @@ interface TrackLibraryViewProps {
 const SPEEDS = [0.75, 0.85, 1.0, 1.15, 1.25];
 
 export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
+  theme,
   audioMetaMap,
   bookmarkedTracks,
   onToggleBookmark,
@@ -43,23 +46,26 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [unitFilter, setUnitFilter] = useState<number | 'starred'>(0); // 0 = all
+  const [unitFilter, setUnitFilter] = useState<number | 'starred'>(0);
   const [search, setSearch] = useState('');
   const [autoNext, setAutoNext] = useState(true);
   const [speed, setSpeed] = useState(1.0);
 
-  // Active playback state
   const [activeTrackNum, setActiveTrackNum] = useState<number | null>(null);
   const [resolved, setResolved] = useState<ResolvedAudioSource | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // Bulk import progress
   const [importProgress, setImportProgress] = useState<{
     done: number;
     total: number;
     matched: number;
   } | null>(null);
   const [importBanner, setImportBanner] = useState<string | null>(null);
+
+  const isSlate = theme === 'slate';
+  const cardSurface = isSlate
+    ? 'border-[#2E3340] bg-[#1E2128]'
+    : 'border-[#E5E7EB] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)]';
 
   const loadedTrackCount = useMemo(
     () =>
@@ -122,9 +128,7 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
   );
 
   useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.playbackRate = speed;
-    }
+    if (audioRef.current) audioRef.current.playbackRate = speed;
   }, [speed]);
 
   useEffect(() => {
@@ -155,7 +159,7 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
     });
     setImportProgress(null);
     setImportBanner(
-      `Đã nạp thành công ${res.imported} file Track *.mp3 vào IndexedDB (bỏ qua ${res.skipped} file không phải Track).`,
+      `Đã nạp thành công ${res.imported} file Track *.mp3 vào IndexedDB (bỏ qua ${res.skipped} file).`,
     );
     e.target.value = '';
   };
@@ -166,8 +170,7 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
       : null;
 
   return (
-    <div className="mt-8 space-y-5">
-      {/* Hidden folder picker (webkitdirectory) */}
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <input
         ref={folderInputRef}
         type="file"
@@ -177,19 +180,27 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
         className="hidden"
       />
 
-      {/* Top Master Banner */}
-      <div className="flex flex-col justify-between gap-4 rounded-3xl border border-white/10 bg-white/[0.03] p-5 sm:flex-row sm:items-center">
+      {/* Header */}
+      <div className={`flex flex-col justify-between gap-4 rounded-2xl border p-6 sm:flex-row sm:items-center ${cardSurface}`}>
         <div>
           <div className="flex items-center gap-2">
-            <Headphones className="h-4 w-4 text-sky-400" />
-            <h3 className="text-base font-bold text-white">
-              Kho Full Audio Kyunghee Listening 3 (Track 1 – Track 160)
-            </h3>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-semibold text-[#B45309]">
+              <Headphones className="h-3.5 w-3.5" />
+              FULL AUDIO · 160 TRACKS
+            </span>
+            <span className="font-mono text-xs text-[#64748B]">
+              IndexedDB: {loadedTrackCount}/160
+            </span>
           </div>
-          <p className="mt-1 text-xs text-zinc-400">
-            Đã lưu offline trong IndexedDB:{' '}
-            <strong className="text-sky-300">{loadedTrackCount} / 160</strong>{' '}
-            tracks · Hỗ trợ phát tự động từ IndexedDB → <code>/audio/Track N.mp3</code> → TTS dự phòng.
+          <h1
+            className={`mt-2 text-xl font-extrabold tracking-tight sm:text-2xl ${
+              isSlate ? 'text-white' : 'text-[#0F172A]'
+            }`}
+          >
+            Kho Audio Kyunghee Listening 3
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Chọn cả thư mục chứa <code>Track 1.mp3</code> – <code>Track 160.mp3</code> để lưu offline vĩnh viễn trên trình duyệt.
           </p>
         </div>
 
@@ -197,25 +208,24 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
           id="btn-pick-track-folder"
           type="button"
           onClick={() => folderInputRef.current?.click()}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200"
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#4F46E5] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#4338CA]"
         >
           <FolderOpen className="h-4 w-4" />
-          Chọn thư mục chứa file Track *.mp3
+          Chọn thư mục Track *.mp3
         </button>
       </div>
 
-      {/* Bulk import progress */}
       {importProgress && (
-        <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 text-xs text-sky-200">
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-xs text-indigo-900">
           <div className="flex justify-between font-semibold">
             <span>Đang nạp hàng loạt vào IndexedDB...</span>
             <span>
               {importProgress.done}/{importProgress.total} (Khớp {importProgress.matched} Track)
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-indigo-200">
             <div
-              className="h-full bg-sky-400 transition-all"
+              className="h-full bg-[#4F46E5] transition-all"
               style={{
                 width: `${Math.round(
                   (importProgress.done / Math.max(importProgress.total, 1)) * 100,
@@ -227,15 +237,19 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
       )}
 
       {importBanner && (
-        <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs font-semibold text-emerald-300">
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-800">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           {importBanner}
         </div>
       )}
 
-      {/* Active Track Player Bar */}
+      {/* Active Player Bar */}
       {activeItem && (
-        <div className="sticky top-20 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-[#12151C]/95 p-4 shadow-2xl backdrop-blur-xl">
+        <div
+          className={`sticky top-[68px] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 p-4 shadow-lg backdrop-blur-md ${
+            isSlate ? 'bg-[#1E2128]/95' : 'bg-white/95'
+          }`}
+        >
           {resolved?.url && (
             <audio
               ref={audioRef}
@@ -257,7 +271,7 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
                   playTrack(activeItem.trackNumber);
                 }
               }}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-500"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#4F46E5] text-white hover:bg-[#4338CA]"
             >
               {isPlaying ? (
                 <Pause className="h-4 w-4 fill-current" />
@@ -266,10 +280,14 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
               )}
             </button>
             <div>
-              <div className="kr-text text-sm font-bold text-white">
+              <div
+                className={`kr-text text-sm font-bold ${
+                  isSlate ? 'text-white' : 'text-[#0F172A]'
+                }`}
+              >
                 Track {activeItem.trackNumber} · {activeItem.titleKr}
               </div>
-              <div className="text-[11px] text-zinc-400">
+              <div className="text-[11px] text-[#64748B]">
                 {resolved?.tier === 'indexeddb'
                   ? `Đang phát MP3 IndexedDB (${resolved.fileName})`
                   : resolved?.tier === 'static'
@@ -280,14 +298,14 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-white/10 bg-white/5 p-0.5 text-[11px]">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
               {SPEEDS.map((s) => (
                 <button
                   key={s}
                   type="button"
                   onClick={() => setSpeed(s)}
                   className={`rounded-md px-2 py-1 font-semibold ${
-                    speed === s ? 'bg-rose-600 text-white' : 'text-zinc-400'
+                    speed === s ? 'bg-[#4F46E5] text-white' : 'text-slate-600'
                   }`}
                 >
                   {s}x
@@ -300,8 +318,8 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
               onClick={() => setAutoNext((v) => !v)}
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
                 autoNext
-                  ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
-                  : 'border-white/10 text-zinc-400'
+                  ? 'border-indigo-300 bg-indigo-50 text-[#4F46E5]'
+                  : 'border-slate-200 text-slate-500'
               }`}
             >
               <Repeat className="h-3 w-3" />
@@ -318,7 +336,7 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
                   playTrack(filteredTracks[idx + 1].trackNumber);
                 }
               }}
-              className="rounded-lg border border-white/10 p-1.5 text-zinc-300 hover:bg-white/10"
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
               title="Track tiếp theo"
             >
               <SkipForward className="h-4 w-4" />
@@ -328,15 +346,19 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
       )}
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${cardSurface}`}>
         <div className="relative flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm số Track (VD: 15, 115)..."
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] py-2 pr-4 pl-10 text-xs text-white placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+            className={`w-full rounded-xl border py-2 pr-4 pl-10 text-xs focus:border-[#4F46E5] focus:outline-none ${
+              isSlate
+                ? 'border-[#2E3340] bg-[#16181D] text-white'
+                : 'border-slate-200 bg-[#F8F9FC] text-slate-900'
+            }`}
           />
         </div>
 
@@ -344,10 +366,12 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
           <button
             type="button"
             onClick={() => setUnitFilter(0)}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
               unitFilter === 0
-                ? 'bg-white text-zinc-950'
-                : 'border border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'
+                ? 'bg-[#4F46E5] text-white'
+                : isSlate
+                  ? 'bg-[#262A33] text-slate-300'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
             160 Tracks
@@ -355,10 +379,10 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
           <button
             type="button"
             onClick={() => setUnitFilter('starred')}
-            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold ${
               unitFilter === 'starred'
-                ? 'bg-amber-500 text-zinc-950'
-                : 'border border-white/10 bg-white/[0.03] text-amber-300 hover:bg-amber-500/10'
+                ? 'bg-amber-500 text-white'
+                : 'bg-[#FEF3C7] text-[#B45309]'
             }`}
           >
             <Star className="h-3 w-3 fill-current" />
@@ -369,10 +393,12 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
               key={u}
               type="button"
               onClick={() => setUnitFilter(u)}
-              className={`kr-text rounded-xl px-2.5 py-1.5 text-xs font-semibold ${
+              className={`kr-text rounded-full px-2.5 py-1.5 text-xs font-semibold ${
                 unitFilter === u
-                  ? 'bg-rose-600 text-white'
-                  : 'border border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'
+                  ? 'bg-[#4F46E5] text-white'
+                  : isSlate
+                    ? 'bg-[#262A33] text-slate-300'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
               {u}과
@@ -381,8 +407,8 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
         </div>
       </div>
 
-      {/* Track List Grid */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Track Grid */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {filteredTracks.map((track) => {
           const isStored = Boolean(audioMetaMap[`track:${track.trackNumber}`]);
           const isStarred = bookmarkedTracks.includes(track.trackNumber);
@@ -391,10 +417,10 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
           return (
             <div
               key={track.trackNumber}
-              className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-3 transition-colors ${
+              className={`flex items-center justify-between gap-2 rounded-2xl border px-4 py-3 transition-all ${
                 isCurrent
-                  ? 'border-rose-500/60 bg-rose-500/10'
-                  : 'border-white/8 bg-white/[0.025] hover:border-white/20'
+                  ? 'border-[#4F46E5] bg-indigo-50/70 dark:bg-indigo-500/15'
+                  : cardSurface
               }`}
             >
               <button
@@ -403,25 +429,31 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
                 className="flex min-w-0 flex-1 items-center gap-3 text-left"
               >
                 <span
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-bold ${
                     isCurrent
-                      ? 'bg-rose-600 text-white'
+                      ? 'bg-[#4F46E5] text-white'
                       : isStored
-                        ? 'bg-sky-500/20 text-sky-300'
-                        : 'bg-white/6 text-zinc-400'
+                        ? 'bg-[#DCFCE7] text-[#15803D]'
+                        : isSlate
+                          ? 'bg-[#262A33] text-slate-300'
+                          : 'bg-slate-100 text-slate-600'
                   }`}
                 >
                   {isCurrent && isPlaying ? (
-                    <Volume2 className="h-3.5 w-3.5" />
+                    <Volume2 className="h-4 w-4" />
                   ) : (
                     track.trackNumber
                   )}
                 </span>
                 <div className="min-w-0">
-                  <div className="kr-text truncate text-xs font-bold text-white">
+                  <div
+                    className={`kr-text truncate text-xs font-bold ${
+                      isSlate ? 'text-white' : 'text-[#0F172A]'
+                    }`}
+                  >
                     Track {track.trackNumber} · {track.section}
                   </div>
-                  <div className="truncate text-[11px] text-zinc-400">
+                  <div className="truncate text-[11px] text-[#64748B]">
                     {track.titleVn}
                   </div>
                 </div>
@@ -429,7 +461,7 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
 
               <div className="flex shrink-0 items-center gap-1">
                 {isStored && (
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
+                  <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
                     MP3
                   </span>
                 )}
@@ -438,10 +470,10 @@ export const TrackLibraryView: React.FC<TrackLibraryViewProps> = ({
                   onClick={() => onToggleBookmark(track.trackNumber)}
                   className={`rounded-lg p-1.5 transition-colors ${
                     isStarred
-                      ? 'text-amber-400'
-                      : 'text-zinc-600 hover:text-zinc-300'
+                      ? 'text-amber-500'
+                      : 'text-slate-300 hover:text-slate-500'
                   }`}
-                  title="Đánh dấu Track khó để ôn lại"
+                  title="Đánh dấu Track khó"
                 >
                   <Star
                     className={`h-3.5 w-3.5 ${isStarred ? 'fill-current' : ''}`}
