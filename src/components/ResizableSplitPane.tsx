@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GripVertical } from 'lucide-react';
+import { MoveHorizontal } from 'lucide-react';
 
 interface ResizableSplitPaneProps {
   storageKey?: string;
@@ -8,22 +8,23 @@ interface ResizableSplitPaneProps {
   minLeftPercent?: number;
   maxLeftPercent?: number;
   defaultLeftPercent?: number;
+  heightOffsetPx?: number;
 }
 
 /**
- * Resizable Split-Pane (30%–70%) for Reading 3, Listening 3, and Grammar 3 rooms.
- * - Drag handle with 6-dot vertical grip glowing Royal Indigo on hover/drag
- * - Persists user ratio to localStorage
- * - Double-click handle resets cleanly to 50/50
- * - Stacks gracefully on mobile (< lg)
+ * Calm Official Surface Resizable Split-Pane (22%–78%):
+ * - Left pane: #F8FAFC (var(--exam-left-bg)), Right pane: #FFFFFF (var(--exam-bg))
+ * - 1px #CBD5E1 divider with minimal ↔ drag handle
+ * - Persists user ratio to localStorage, double-click resets to 50/50
  */
 export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
-  storageKey = 'kpeak_split_ratio_v1',
+  storageKey = 'kpeak_split_ratio_v2',
   left,
   right,
-  minLeftPercent = 30,
-  maxLeftPercent = 70,
-  defaultLeftPercent = 54,
+  minLeftPercent = 22,
+  maxLeftPercent = 78,
+  defaultLeftPercent = 50,
+  heightOffsetPx = 96,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [leftPct, setLeftPct] = useState<number>(() => {
@@ -101,7 +102,6 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
     };
   }, [dragging, minLeftPercent, maxLeftPercent]);
 
-  // Save ratio whenever drag finishes
   useEffect(() => {
     if (!dragging) {
       persistRatio(leftPct);
@@ -116,33 +116,33 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
   return (
     <div
       ref={containerRef}
-      className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row"
+      className="flex w-full flex-1 flex-col lg:flex-row"
     >
-      {/* Left Pane */}
+      {/* Left Pane: Calm Official Surface #F8FAFC */}
       <div
-        className="w-full border-b lg:h-[calc(100vh-118px)] lg:overflow-y-auto lg:border-b-0"
+        className="w-full border-b lg:overflow-y-auto lg:border-b-0"
         style={{
+          backgroundColor: 'var(--exam-left-bg, var(--exam-bg))',
           borderColor: 'var(--exam-border)',
           flexBasis: `${leftPct}%`,
+          height: `calc(100vh - ${heightOffsetPx}px)`,
         }}
       >
-        <div className="h-full p-5 sm:p-7">{left}</div>
+        <div className="min-h-full px-5 py-5 sm:px-7 sm:py-6">{left}</div>
       </div>
 
-      {/* Desktop Central Resize Handle (6-dot grip) */}
+      {/* Center 1px #CBD5E1 Divider with minimal ↔ Handle */}
       <div
         id="resizable-split-handle"
         role="separator"
         aria-orientation="vertical"
-        aria-label="Kéo để chỉnh tỷ lệ hai cột (nhấp đúp để về 50/50)"
+        aria-label="Kéo để chỉnh tỷ lệ hai cột (22%–78%, nhấp đúp để về 50/50)"
         title="Kéo để chỉnh tỷ lệ hai cột · Nhấp đúp để đặt lại 50/50"
         onMouseDown={() => setDragging(true)}
         onTouchStart={() => setDragging(true)}
         onDoubleClick={handleReset5050}
-        className={`group relative hidden w-3 shrink-0 cursor-col-resize items-center justify-center transition-colors select-none lg:flex ${
-          dragging
-            ? 'bg-indigo-500/15'
-            : 'hover:bg-indigo-500/10'
+        className={`group relative hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center transition-colors select-none lg:flex ${
+          dragging ? 'bg-indigo-500/10' : 'hover:bg-slate-200/50'
         }`}
       >
         <div
@@ -153,24 +153,26 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
           }`}
         />
         <div
-          className={`absolute flex h-10 w-5 items-center justify-center rounded-full border shadow-xs transition-all ${
+          className={`absolute flex h-7 w-7 items-center justify-center rounded-full border shadow-xs transition-all ${
             dragging
               ? 'scale-105 border-[#4F46E5] bg-[#4F46E5] text-white'
-              : 'border-[var(--exam-border)] bg-[var(--exam-bg)] text-slate-400 group-hover:border-[#4F46E5] group-hover:text-[#4F46E5]'
+              : 'border-[var(--exam-border)] bg-[var(--exam-bg)] text-slate-500 group-hover:border-[#4F46E5] group-hover:text-[#4F46E5]'
           }`}
         >
-          <GripVertical className="h-3.5 w-3.5" />
+          <MoveHorizontal className="h-3.5 w-3.5" />
         </div>
       </div>
 
-      {/* Right Pane */}
+      {/* Right Pane: Crisp #FFFFFF Question Surface */}
       <div
-        className="w-full lg:h-[calc(100vh-118px)] lg:overflow-y-auto"
+        className="w-full lg:overflow-y-auto"
         style={{
+          backgroundColor: 'var(--exam-bg)',
           flexBasis: `${100 - leftPct}%`,
+          height: `calc(100vh - ${heightOffsetPx}px)`,
         }}
       >
-        <div className="h-full p-5 sm:p-7">{right}</div>
+        <div className="min-h-full px-5 py-5 sm:px-7 sm:py-6">{right}</div>
       </div>
     </div>
   );

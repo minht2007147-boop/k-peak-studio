@@ -83,14 +83,25 @@ export function applyHighlightInterval(
     const ovStart = Math.max(span.start, start);
     const ovEnd = Math.min(span.end, end);
     if (ovEnd > ovStart) {
-      const nextLevel: 1 | 2 = forceLevel ?? 2;
-      result.push({
-        id: uid(),
-        start: ovStart,
-        end: ovEnd,
-        level: nextLevel,
-        note: span.note,
-      });
+      if (forceLevel !== undefined) {
+        result.push({
+          id: uid(),
+          start: ovStart,
+          end: ovEnd,
+          level: forceLevel,
+          note: span.note,
+        });
+      } else if (span.level === 1) {
+        // Escalate Level 1 -> Level 2
+        result.push({
+          id: uid(),
+          start: ovStart,
+          end: ovEnd,
+          level: 2,
+          note: span.note,
+        });
+      }
+      // If forceLevel is undefined and span.level === 2, omit it to cleanly clear Level 2!
       cursor = ovEnd;
     }
 

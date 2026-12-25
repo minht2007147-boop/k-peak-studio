@@ -41,10 +41,20 @@ export interface DetailedExplanation {
   keyPhrases: { kr: string; vn: string; context: string }[];
 }
 
+export type ExtendedQuestionType =
+  | 'cross_pane_match'
+  | 'mcq'
+  | 'ox'
+  | 'matrix'
+  | 'inline_input'
+  | 'flow_chart'
+  | 'diagram_label'
+  | 'summary_drag';
+
 export interface UnitQuestion {
   id: string;
   number: number;
-  type: 'cross_pane_match' | 'mcq' | 'ox';
+  type: ExtendedQuestionType;
   slotId?: string;
   promptKr: string;
   promptVn?: string;
@@ -58,6 +68,21 @@ export interface UnitQuestion {
     endSec: number;
     transcriptId: string;
   };
+  // Optional fields for Real-Exams extended renderers
+  matrixColumns?: string[]; // e.g. ["A", "B", "C", "D"]
+  inlinePrefixKr?: string;
+  inlineSuffixKr?: string;
+  acceptedAnswers?: string[]; // case-insensitive / trimmed variants for inline_input / flow_chart
+  flowSteps?: { labelKr: string; blankIndex?: number }[];
+  diagramNodeLabel?: string; // e.g., "A", "B" zone on SVG map/plan
+  summaryBeforeKr?: string;
+  summaryAfterKr?: string;
+}
+
+export interface UnitDiagram {
+  titleKr: string;
+  titleVn: string;
+  zones: { id: string; x: number; y: number; w: number; h: number; label: string }[];
 }
 
 export interface UnitPack {
@@ -69,12 +94,66 @@ export interface UnitPack {
   skill: 'reading' | 'listening';
   level: string;
   estimatedMinutes: number;
+  unitRange?: string; // e.g. "1-5", "6-10", "mock"
+  questionTypes?: string[]; // optional explicit tags for sidebar filtering
   paragraphs?: UnitParagraph[];
   trackNumber?: number;
   audioFileName?: string;
   noteSlots?: ListeningNoteSlot[];
   transcript?: TranscriptLine[];
+  diagram?: UnitDiagram;
   questions: UnitQuestion[];
+}
+
+export interface SpeakingPart1Question {
+  id: string;
+  number: number;
+  questionKr: string;
+  questionVn: string;
+  sampleOutlineVn: string[];
+  sampleAnswerKr: string;
+  vocabChips: { kr: string; vn: string }[];
+}
+
+export interface SpeakingPart2CueCard {
+  topicKr: string;
+  topicVn: string;
+  situationVn: string;
+  bulletsKr: string[];
+  bulletsVn: string[];
+  prepSeconds: number; // default 60
+  speakSeconds: number; // default 120
+  modelAnswerKr: string;
+  modelAnswerVn: string;
+  keyExpressions: { kr: string; vn: string }[];
+}
+
+export interface SpeakingPart3Discussion {
+  id: string;
+  number: number;
+  questionKr: string;
+  questionVn: string;
+  structureHint: {
+    reason1: string;
+    example: string;
+    conclusion: string;
+  };
+  modelAnswerKr: string;
+  modelAnswerVn: string;
+}
+
+export interface SpeakingUnitPack {
+  id: string;
+  code: string; // KH3-S01, KH3-S04...
+  unitNumber: number;
+  titleKr: string;
+  titleVn: string;
+  topicTag: string;
+  estimatedMinutes: number;
+  isFree: boolean;
+  part1: SpeakingPart1Question[];
+  part2: SpeakingPart2CueCard;
+  part3: SpeakingPart3Discussion[];
 }
 
 export interface GrammarPattern {
@@ -192,7 +271,7 @@ export interface AttemptHistoryItem {
   id: string;
   unitId: string;
   unitTitle: string;
-  skill: 'reading' | 'listening' | 'grammar';
+  skill: 'reading' | 'listening' | 'grammar' | 'speaking';
   correct: number;
   total: number;
   scorePercent: number;

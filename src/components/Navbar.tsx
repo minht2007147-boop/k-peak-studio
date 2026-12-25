@@ -15,6 +15,7 @@ export type MainNavTab =
   | 'reading'
   | 'listening'
   | 'grammar'
+  | 'speaking'
   | 'tracks'
   | 'srs'
   | 'pricing';
@@ -35,8 +36,9 @@ const NAV_TABS: { id: MainNavTab; label: string }[] = [
   { id: 'reading', label: 'Đọc 3' },
   { id: 'listening', label: 'Nghe 3' },
   { id: 'grammar', label: 'Ngữ pháp 3' },
+  { id: 'speaking', label: 'Nói 3' },
   { id: 'tracks', label: 'Kho MP3' },
-  { id: 'srs', label: 'Từ vựng SRS' },
+  { id: 'srs', label: 'SRS' },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({

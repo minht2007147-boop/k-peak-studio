@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
   Highlighter,
-  Sparkles,
   StickyNote,
   Trash2,
   X,
@@ -197,7 +196,7 @@ export const HighlightableText: React.FC<HighlightableTextProps> = ({
               : 'hl-level-1';
 
           return (
-            <span
+            <mark
               key={span.id + '-' + idx}
               onClick={(e) => handleSpanClick(e, span)}
               title={
@@ -205,17 +204,12 @@ export const HighlightableText: React.FC<HighlightableTextProps> = ({
                   ? `Ghi chú: ${span.note}`
                   : 'Bấm để nâng cấp, ghi chú hoặc lưu SRS'
               }
-              className={`hl-span ${levelClass}`}
+              className={`hl-span ${levelClass} ${
+                !hideHighlights && span.note ? 'hl-has-note' : ''
+              }`}
             >
               {seg.text}
-              {!hideHighlights && span.note && (
-                <span
-                  data-ignore-offset="true"
-                  className="hl-note-dot"
-                  aria-label="Có ghi chú"
-                />
-              )}
-            </span>
+            </mark>
           );
         })}
       </span>{' '}
@@ -224,66 +218,59 @@ export const HighlightableText: React.FC<HighlightableTextProps> = ({
           ref={menuRef}
           style={{
             position: 'fixed',
-            left: Math.max(16, Math.min(window.innerWidth - 320, menu.x - 155)),
-            top: Math.max(12, menu.y - (editingNote ? 124 : 52)),
+            left: Math.max(12, Math.min(window.innerWidth - 188, menu.x - 84)),
+            top: Math.max(12, menu.y - (editingNote ? 128 : 136)),
             zIndex: 60,
           }}
-          className="rounded-xl border border-zinc-700/80 bg-zinc-950/95 p-1.5 text-xs text-zinc-100 shadow-2xl backdrop-blur-md"
+          className="w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-xs text-slate-800 shadow-xl ring-1 ring-slate-900/5"
         >
           {!editingNote ? (
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-col gap-0.5">
               <button
                 type="button"
                 onClick={() => doHighlight()}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-amber-300 transition-colors hover:bg-white/10"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-semibold text-amber-700 transition-colors hover:bg-amber-50"
               >
-                <Highlighter className="h-3.5 w-3.5" />
-                Highlight
-              </button>
-              <button
-                type="button"
-                onClick={() => doHighlight(2)}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-rose-300 transition-colors hover:bg-white/10"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Nâng cấp
+                <Highlighter className="h-3.5 w-3.5 text-amber-600" />
+                <span>Highlight (Tầng 1/2)</span>
               </button>
               <button
                 type="button"
                 onClick={doOpenNote}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-sky-300 transition-colors hover:bg-white/10"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-semibold text-slate-700 transition-colors hover:bg-slate-100"
               >
-                <StickyNote className="h-3.5 w-3.5" />
-                Note
+                <StickyNote className="h-3.5 w-3.5 text-[#4F46E5]" />
+                <span>Note</span>
               </button>
               <button
                 type="button"
                 onClick={doSaveSrs}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 font-semibold text-white transition-colors hover:bg-rose-500"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-bold text-[#BE185D] transition-colors hover:bg-rose-50"
               >
                 <BookmarkPlus className="h-3.5 w-3.5" />
-                + Lưu SRS
+                <span>+ Lưu SRS</span>
               </button>
+              <div className="my-0.5 border-t border-slate-100" />
               <button
                 type="button"
                 onClick={doRemove}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-zinc-400 transition-colors hover:bg-white/10 hover:text-rose-400"
-                title="Xóa highlight"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
               >
                 <Trash2 className="h-3.5 w-3.5" />
+                <span>Xóa highlight</span>
               </button>
             </div>
           ) : (
-            <form onSubmit={doSaveNote} className="w-72 space-y-2 p-1.5">
+            <form onSubmit={doSaveNote} className="w-60 space-y-2 p-1.5">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-zinc-300">
-                  Ghi chú cho "{menu.selectedText.slice(0, 18)}
-                  {menu.selectedText.length > 18 ? '…' : ''}"
+                <span className="font-bold text-slate-700">
+                  Ghi chú "{menu.selectedText.slice(0, 14)}
+                  {menu.selectedText.length > 14 ? '…' : ''}"
                 </span>
                 <button
                   type="button"
                   onClick={() => setEditingNote(false)}
-                  className="text-zinc-400 hover:text-white"
+                  className="text-slate-400 hover:text-slate-700"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -293,22 +280,22 @@ export const HighlightableText: React.FC<HighlightableTextProps> = ({
                 autoFocus
                 value={noteDraft}
                 onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder="Nhập nghĩa hoặc lưu ý ngữ pháp..."
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-white focus:border-rose-500 focus:outline-none"
+                placeholder="Nhập nghĩa / lưu ý..."
+                className="w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#4F46E5] focus:outline-none"
               />
               <div className="flex justify-end gap-1.5">
                 <button
                   type="button"
                   onClick={() => setEditingNote(false)}
-                  className="rounded-lg px-2.5 py-1 text-zinc-400 hover:text-white"
+                  className="rounded-lg px-2.5 py-1 text-slate-500 hover:bg-slate-100"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-rose-600 px-3 py-1 font-semibold text-white hover:bg-rose-500"
+                  className="rounded-lg bg-[#4F46E5] px-3 py-1 font-semibold text-white hover:bg-[#4338CA]"
                 >
-                  Lưu ghi chú
+                  Lưu
                 </button>
               </div>
             </form>

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
-  useMotionTemplate,
   useMotionValue,
   useSpring,
 } from 'framer-motion';
@@ -19,6 +18,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ExamTheme } from '../types';
+import { HolographicSparkleCover } from './HolographicSparkleCover';
 
 export type BookDeckThemeKey =
   | 'gold'
@@ -144,15 +144,12 @@ export const BookDeckCarousel: React.FC<BookDeckCarouselProps> = ({
   const dragStartX = useRef<number | null>(null);
   const draggedEnough = useRef(false);
 
-  // 60fps pointer-tracked holographic metallic sheen for center book
+  // 60fps pointer-tracked micro-tilt for center book
   const tiltX = useMotionValue(0);
   const tiltY = useMotionValue(0);
-  const glareX = useMotionValue(50);
-  const glareY = useMotionValue(25);
 
   const springTiltX = useSpring(tiltX, { stiffness: 260, damping: 24 });
   const springTiltY = useSpring(tiltY, { stiffness: 260, damping: 24 });
-  const sheenBg = useMotionTemplate`radial-gradient(280px circle at ${glareX}% ${glareY}%, rgba(255,255,255,0.44), rgba(255,255,255,0.12) 38%, transparent 72%)`;
 
   const goNext = useCallback(() => {
     if (total === 0) return;
@@ -204,15 +201,11 @@ export const BookDeckCarousel: React.FC<BookDeckCarouselProps> = ({
     const py = (e.clientY - rect.top) / rect.height;
     tiltX.set((0.5 - py) * 11);
     tiltY.set((px - 0.5) * 14);
-    glareX.set(px * 100);
-    glareY.set(py * 100);
   };
 
   const handleCenterLeave = () => {
     tiltX.set(0);
     tiltY.set(0);
-    glareX.set(50);
-    glareY.set(25);
   };
 
   const getBookIcon = (id: string) => {
@@ -393,65 +386,61 @@ export const BookDeckCarousel: React.FC<BookDeckCarouselProps> = ({
                     className={`absolute top-2 right-[-4px] bottom-2 w-1.5 rounded-r-sm bg-gradient-to-b ${palette.edge} shadow-xs`}
                   />
 
-                  {/* Main Sculpted Cover */}
-                  <div
-                    className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-r-2xl rounded-l-md bg-gradient-to-br p-4 text-white shadow-[0_20px_42px_rgba(15,23,42,0.22)] ring-1 ring-white/25 ${palette.cover}`}
-                  >
-                    {/* Left spine crease shadow */}
-                    <div className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-black/30 via-white/10 to-transparent" />
+                    {/* Main Sculpted Cover with 4-Layer Holographic Foil Sparkle */}
+                    <HolographicSparkleCover
+                      palette={book.color === 'ruby' ? 'rose' : book.color}
+                      enableTilt={false}
+                      alwaysSparkle={isCenter}
+                      className="flex h-full w-full flex-col justify-between rounded-r-2xl rounded-l-md p-4 shadow-[0_20px_42px_rgba(15,23,42,0.22)] ring-1 ring-white/25"
+                    >
+                      {/* Left spine crease shadow */}
+                      <div className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-black/30 via-white/10 to-transparent" />
 
-                    {/* Diagonal metallic holographic sheen tracking pointer */}
-                    {isCenter && (
-                      <motion.div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0"
-                        style={{ background: sheenBg }}
-                      />
-                    )}
+                      <div className="flex h-full flex-col justify-between">
+                        {/* Top Row: Rank + Edition */}
+                        <div className="relative z-10 flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2.5 py-0.5 font-mono text-[10px] font-extrabold backdrop-blur-xs">
+                            {book.rankLabel} · {book.code}
+                          </span>
+                          {book.isVipLocked ? (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-2 py-0.5 text-[9px] font-extrabold tracking-wider uppercase backdrop-blur-xs">
+                              <Crown className="h-2.5 w-2.5 text-amber-200" />
+                              VIP
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-400/25 px-2 py-0.5 text-[9px] font-extrabold tracking-wider uppercase text-emerald-50 backdrop-blur-xs">
+                              {book.isFreeBadge ? 'FREE' : 'OPEN'}
+                            </span>
+                          )}
+                        </div>
 
-                    {/* Top Row: Rank + Edition */}
-                    <div className="relative z-10 flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2.5 py-0.5 font-mono text-[10px] font-extrabold backdrop-blur-xs">
-                        {book.rankLabel} · {book.code}
-                      </span>
-                      {book.isVipLocked ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-2 py-0.5 text-[9px] font-extrabold tracking-wider uppercase backdrop-blur-xs">
-                          <Crown className="h-2.5 w-2.5 text-amber-200" />
-                          VIP
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-400/25 px-2 py-0.5 text-[9px] font-extrabold tracking-wider uppercase text-emerald-50 backdrop-blur-xs">
-                          {book.isFreeBadge ? 'FREE' : 'OPEN'}
-                        </span>
-                      )}
-                    </div>
+                        {/* Middle: Korean Academic Typography */}
+                        <div className="relative z-10 my-auto space-y-1.5 pl-1.5">
+                          <div className="text-[9px] font-bold tracking-[0.22em] text-white/80 uppercase">
+                            {palette.edition}
+                          </div>
+                          <h2 className="text-[15px] leading-snug font-extrabold tracking-tight text-white drop-shadow-xs sm:text-base">
+                            {book.titleEn}
+                          </h2>
+                          <p className="kr-text text-xs font-medium text-white/95">
+                            {book.titleKr}
+                          </p>
+                        </div>
 
-                    {/* Middle: Korean Academic Typography */}
-                    <div className="relative z-10 my-auto space-y-1.5 pl-1.5">
-                      <div className="text-[9px] font-bold tracking-[0.22em] text-white/75 uppercase">
-                        {palette.edition}
+                        {/* Bottom Foil Strip */}
+                        <div className="relative z-10 flex items-center justify-between border-t border-white/25 pt-2.5 pl-1.5 text-[10px] font-semibold text-white/95">
+                          <span className="inline-flex items-center gap-1">
+                            {getBookIcon(book.id)}
+                            {book.badgeText}
+                          </span>
+                          <span className="font-mono text-[10px] opacity-90">
+                            {book.bestScore !== undefined
+                              ? `${book.bestScore}%`
+                              : '경희 3'}
+                          </span>
+                        </div>
                       </div>
-                      <h2 className="text-[15px] leading-snug font-extrabold tracking-tight text-white drop-shadow-xs sm:text-base">
-                        {book.titleEn}
-                      </h2>
-                      <p className="kr-text text-xs font-medium text-white/90">
-                        {book.titleKr}
-                      </p>
-                    </div>
-
-                    {/* Bottom Foil Strip */}
-                    <div className="relative z-10 flex items-center justify-between border-t border-white/20 pt-2.5 pl-1.5 text-[10px] font-semibold text-white/90">
-                      <span className="inline-flex items-center gap-1">
-                        {getBookIcon(book.id)}
-                        {book.badgeText}
-                      </span>
-                      <span className="font-mono text-[10px] opacity-90">
-                        {book.bestScore !== undefined
-                          ? `${book.bestScore}%`
-                          : '경희 3'}
-                      </span>
-                    </div>
-                  </div>
+                    </HolographicSparkleCover>
                 </motion.div>
               </motion.div>
             );

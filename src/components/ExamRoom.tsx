@@ -15,6 +15,8 @@ import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Eye,
   EyeOff,
@@ -23,10 +25,13 @@ import {
   Languages,
   Lock,
   Mic,
+  Moon,
   NotebookPen,
   Play,
   RotateCcw,
   Sparkles,
+  Sun,
+  Sunset,
   Target,
   XCircle,
 } from 'lucide-react';
@@ -38,11 +43,19 @@ import type {
   TranscriptLine,
   UnitPack,
   UnitProgress,
+  UnitQuestion,
   UnitQuestionOption,
   UnitVocabItem,
 } from '../types';
 import { DetailedExplanationBox } from './DetailedExplanationBox';
 import { HighlightableText } from './HighlightableText';
+import {
+  FlowChartRenderer,
+  InlineNumberedInputRenderer,
+  RadioMatrixRenderer,
+  SummaryDragRenderer,
+  ZoomableDiagramPanel,
+} from './QuestionSuiteRenderers';
 import {
   ListeningPlayer,
   type ListeningPlayerHandle,
@@ -303,6 +316,10 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     progress?.scratchpadNote ?? '',
   );
   const [hideHighlights, setHideHighlights] = useState(false);
+  const [fontSizePx, setFontSizePx] = useState<number>(15.5);
+  const [fontStyle, setFontStyle] = useState<'sans' | 'serif'>('sans');
+  const [activeQuestionIdx, setActiveQuestionIdx] = useState<number>(0);
+  const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [activeDragData, setActiveDragData] = useState<{
     key: string;
@@ -594,18 +611,74 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
       ? Math.max(0, totalCountdownSec - elapsedSec)
       : elapsedSec;
 
+  const isQuestionCorrect = (q: UnitQuestion, ans?: string) => {
+    if (!ans) return false;
+    if (q.type === 'inline_input' || q.type === 'flow_chart') {
+      const normalized = ans.trim().toLowerCase();
+      return [q.correctKey, ...(q.acceptedAnswers ?? [])]
+        .map((s) => s.trim().toLowerCase())
+        .includes(normalized);
+    }
+    return ans === q.correctKey;
+  };
+
+  const scrollToQuestion = (idx: number) => {
+    const safeIdx = Math.max(0, Math.min(unit.questions.length - 1, idx));
+    setActiveQuestionIdx(safeIdx);
+    const q = unit.questions[safeIdx];
+    if (q && questionRefs.current[q.id]) {
+      questionRefs.current[q.id]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
+  };
+
+  const focusNextInlineInput = () => {
+    const inputs = Array.from(
+      document.querySelectorAll<HTMLInputElement>(
+        'input[data-exam-inline-input="true"]:not(:disabled)',
+      ),
+    );
+    const activeEl = document.activeElement as HTMLInputElement | null;
+    const idx = activeEl ? inputs.indexOf(activeEl) : -1;
+    if (idx >= 0 && idx + 1 < inputs.length) {
+      inputs[idx + 1].focus();
+    }
+  };
+
+  const cycleExamTheme = () => {
+    const order: ExamTheme[] = ['paper', 'sepia', 'slate'];
+    onChangeTheme(order[(order.indexOf(examTheme) + 1) % order.length]);
+  };
+
   const leftPaneNode =
     unit.skill === 'reading' && unit.paragraphs ? (
-      <div className="space-y-6">
+      <div
+        className="space-y-6"
+        style={{
+          fontSize: `${fontSizePx}px`,
+          lineHeight: 1.82,
+          fontFamily:
+            fontStyle === 'serif'
+              ? "'Noto Serif KR', Georgia, serif"
+              : undefined,
+        }}
+      >
         <div
           className="border-b pb-4"
           style={{ borderColor: 'var(--exam-border)' }}
         >
+          <div className="mb-2 inline-flex items-center gap-2 rounded-md bg-[#F1F5F9] px-2.5 py-1 font-mono text-[11px] font-bold tracking-wider text-slate-600 uppercase dark:bg-slate-800 dark:text-slate-300">
+            PASSAGE 1 · {unit.isMockExam ? 'MOCK-R3' : `${unit.unitNumber}과 읽기`}
+          </div>
           <h2 className="kr-text text-lg font-bold">{unit.titleKr}</h2>
           <p className="text-xs" style={{ color: 'var(--exam-muted)' }}>
-            Bôi đen bất kỳ chữ nào ở cả bài đọc, đề câu hỏi hay phương án đáp án để Highlight 2 tầng 0px giật chữ · Kéo thanh giữa để chỉnh độ rộng.
+            Bôi đen bất kỳ chữ nào ở cả 2 cột để Highlight 2 tầng 0px giật chữ (#E9C46A → #BE185D) · Kéo thanh giữa ↔ để chỉnh cột.
           </p>
         </div>
+
+        {unit.diagram && <ZoomableDiagramPanel diagram={unit.diagram} />}
 
         {unit.paragraphs.map((para) => {
           const slotQ = para.slotBefore
@@ -1013,12 +1086,21 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
         </div>
       )}
 
-      {/* Questions with Universal Highlighting on Prompts + Options + 4-Layer Explanations */}
-      <div className="space-y-4">
-        {unit.questions.map((q) => {
-          const chosen = answers[q.id];
+      {/* Questions with Universal Highlighting on Prompts + Options + Extended Real-Exam Suite */}
+      <div
+        className="space-y-6 pb-8"
+        style={{
+          fontSize: `${fontSizePx}px`,
+          fontFamily:
+            fontStyle === 'serif'
+              ? "'Noto Serif KR', Georgia, serif"
+              : undefined,
+        }}
+      >
+        {unit.questions.map((q, qIdx) => {
+          const chosen = answers[q.id] ?? '';
           const isLocked = lockedCorrectIds.includes(q.id);
-          const isCorrect = chosen === q.correctKey;
+          const isCorrect = isQuestionCorrect(q, chosen);
           const promptScopeId = `${q.id}-prompt`;
           const promptVnScopeId = `${q.id}-promptVn`;
 
@@ -1031,38 +1113,59 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
             ? transcriptLookup[q.evidenceAudio.transcriptId]?.vn
             : undefined;
 
+          const setDirectAnswer = (val: string) => {
+            if (submitted || isLocked) return;
+            const next = { ...answers, [q.id]: val };
+            setAnswers(next);
+            persistProgress(next);
+          };
+
+          const qTypeLabel =
+            q.type === 'cross_pane_match'
+              ? 'Kéo thả xuyên cột'
+              : q.type === 'ox'
+                ? 'Đúng / Sai (O·X)'
+                : q.type === 'matrix'
+                  ? 'Ma trận Radio'
+                  : q.type === 'inline_input'
+                    ? 'Điền từ trực tiếp'
+                    : q.type === 'flow_chart'
+                      ? 'Sơ đồ quy trình'
+                      : q.type === 'summary_drag'
+                        ? 'Kéo thả tóm tắt'
+                        : q.type === 'diagram_label'
+                          ? 'Gán nhãn sơ đồ'
+                          : 'Trắc nghiệm';
+
           return (
             <div
               key={q.id}
-              className={`rounded-2xl border p-4 transition-colors ${
+              ref={(el) => {
+                questionRefs.current[q.id] = el;
+              }}
+              onClick={() => setActiveQuestionIdx(qIdx)}
+              className={`border-b pb-5 transition-colors ${
                 isLocked
-                  ? 'border-emerald-500/60 bg-emerald-500/5'
+                  ? 'rounded-xl border border-emerald-500/60 bg-emerald-500/5 p-4'
                   : submitted
                     ? isCorrect
-                      ? 'border-emerald-500/60 bg-emerald-500/5'
-                      : 'border-rose-500/60 bg-rose-500/5'
+                      ? 'rounded-xl border border-emerald-500/60 bg-emerald-500/5 p-4'
+                      : 'rounded-xl border border-rose-500/60 bg-rose-500/5 p-4'
                     : ''
               }`}
               style={
                 !isLocked && !submitted
-                  ? {
-                      borderColor: 'var(--exam-border)',
-                      backgroundColor: 'var(--exam-surface)',
-                    }
+                  ? { borderColor: 'var(--exam-border)' }
                   : undefined
               }
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-6 min-w-6 items-center justify-center rounded-md bg-[#4F46E5] px-1.5 text-xs font-bold text-white">
+                  <span className="flex h-6 min-w-6 items-center justify-center rounded-[4px] bg-[#1E293B] px-1.5 font-mono text-xs font-bold text-white">
                     {q.number}
                   </span>
                   <span className="text-[11px] font-semibold uppercase opacity-60">
-                    {q.type === 'cross_pane_match'
-                      ? 'Kéo thả xuyên cột'
-                      : q.type === 'ox'
-                        ? 'Đúng / Sai (O·X)'
-                        : 'Trắc nghiệm'}
+                    {qTypeLabel}
                   </span>
                 </div>
 
@@ -1080,19 +1183,21 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                 )}
               </div>
 
-              <p className="kr-text mt-2.5 text-sm leading-relaxed font-semibold">
-                <HighlightableText
-                  sentenceId={promptScopeId}
-                  text={q.promptKr}
-                  spans={highlightsMap[`${unit.id}::${promptScopeId}`] ?? []}
-                  hideHighlights={hideHighlights}
-                  isSpotlight={false}
-                  onChangeSpans={(u) =>
-                    onUpdateSentenceHighlights(unit.id, promptScopeId, u)
-                  }
-                  onSaveSrs={handleSaveSrsWithToast}
-                />
-              </p>
+              {q.type !== 'matrix' && q.type !== 'inline_input' && q.type !== 'summary_drag' && (
+                <p className="kr-text mt-2.5 leading-relaxed font-semibold">
+                  <HighlightableText
+                    sentenceId={promptScopeId}
+                    text={q.promptKr}
+                    spans={highlightsMap[`${unit.id}::${promptScopeId}`] ?? []}
+                    hideHighlights={hideHighlights}
+                    isSpotlight={false}
+                    onChangeSpans={(u) =>
+                      onUpdateSentenceHighlights(unit.id, promptScopeId, u)
+                    }
+                    onSaveSrs={handleSaveSrsWithToast}
+                  />
+                </p>
+              )}
 
               {q.promptVn && (
                 <p className="mt-1 text-xs" style={{ color: 'var(--exam-muted)' }}>
@@ -1110,8 +1215,76 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                 </p>
               )}
 
-              {q.type !== 'cross_pane_match' ? (
-                <div className="mt-3 space-y-2">
+              {/* Extended Real-Exam Renderers */}
+              {q.type === 'matrix' ? (
+                <div className="mt-3">
+                  <RadioMatrixRenderer
+                    question={q}
+                    answer={chosen}
+                    submitted={submitted}
+                    isLockedCorrect={isLocked}
+                    hideHighlights={hideHighlights}
+                    highlightsMap={highlightsMap}
+                    onUpdateHighlight={(scopeId, u) =>
+                      onUpdateSentenceHighlights(unit.id, scopeId, u)
+                    }
+                    onSaveSrs={handleSaveSrsWithToast}
+                    onChangeAnswer={setDirectAnswer}
+                  />
+                </div>
+              ) : q.type === 'inline_input' ? (
+                <div className="mt-3">
+                  <InlineNumberedInputRenderer
+                    question={q}
+                    answer={chosen}
+                    submitted={submitted}
+                    isLockedCorrect={isLocked}
+                    hideHighlights={hideHighlights}
+                    highlightsMap={highlightsMap}
+                    onUpdateHighlight={(scopeId, u) =>
+                      onUpdateSentenceHighlights(unit.id, scopeId, u)
+                    }
+                    onSaveSrs={handleSaveSrsWithToast}
+                    onChangeAnswer={setDirectAnswer}
+                    onFocusNextInput={focusNextInlineInput}
+                  />
+                </div>
+              ) : q.type === 'flow_chart' ? (
+                <div className="mt-3">
+                  <FlowChartRenderer
+                    question={q}
+                    answer={chosen}
+                    submitted={submitted}
+                    isLockedCorrect={isLocked}
+                    hideHighlights={hideHighlights}
+                    highlightsMap={highlightsMap}
+                    onUpdateHighlight={(scopeId, u) =>
+                      onUpdateSentenceHighlights(unit.id, scopeId, u)
+                    }
+                    onSaveSrs={handleSaveSrsWithToast}
+                    onChangeAnswer={setDirectAnswer}
+                    onFocusNextInput={focusNextInlineInput}
+                  />
+                </div>
+              ) : q.type === 'summary_drag' ? (
+                <div className="mt-3">
+                  <SummaryDragRenderer
+                    question={q}
+                    answer={chosen}
+                    submitted={submitted}
+                    isLockedCorrect={isLocked}
+                    hideHighlights={hideHighlights}
+                    highlightsMap={highlightsMap}
+                    onUpdateHighlight={(scopeId, u) =>
+                      onUpdateSentenceHighlights(unit.id, scopeId, u)
+                    }
+                    onSaveSrs={handleSaveSrsWithToast}
+                    onChangeAnswer={setDirectAnswer}
+                  />
+                </div>
+              ) : q.type !== 'cross_pane_match' ? (
+                /* Clean Frameless O/X & MCQ Radio Rows */
+                <div className="mt-3 space-y-1.5">
                   {q.options.map((opt) => {
                     const selected = chosen === opt.key;
                     const isRightOpt = submitted && opt.key === q.correctKey;
@@ -1125,29 +1298,21 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                         role="button"
                         tabIndex={0}
                         onClick={() => handleSelectOption(q.id, opt.key)}
-                        className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-all ${
+                        className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                           isRightOpt
-                            ? 'border-emerald-500 bg-emerald-500/15 font-semibold'
+                            ? 'bg-emerald-500/15 font-semibold text-emerald-900 dark:text-emerald-200'
                             : isWrongChosen
-                              ? 'border-rose-500 bg-rose-500/15'
+                              ? 'bg-rose-500/15 text-rose-900 dark:text-rose-200'
                               : selected
-                                ? 'border-[#4F46E5] bg-indigo-500/10 font-semibold'
-                                : 'hover:border-indigo-400/50'
+                                ? 'bg-indigo-500/10 font-semibold'
+                                : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
                         }`}
-                        style={
-                          !isRightOpt && !isWrongChosen && !selected
-                            ? {
-                                borderColor: 'var(--exam-border)',
-                                backgroundColor: 'var(--exam-bg)',
-                              }
-                            : undefined
-                        }
                       >
                         <span
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
                             selected
-                              ? 'bg-[#4F46E5] text-white'
-                              : 'border opacity-70'
+                              ? 'border-[#1D63ED] bg-[#1D63ED] text-white'
+                              : 'border-slate-400 text-slate-600'
                           }`}
                         >
                           {opt.key}
@@ -1251,143 +1416,141 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           color: 'var(--exam-text)',
         }}
       >
-        {/* Sticky Exam Header */}
+        {/* Slim 48px Official Exam Header Bar */}
         <header
-          className="sticky top-0 z-30 border-b px-4 py-3 backdrop-blur-md sm:px-6"
+          className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5"
           style={{
             backgroundColor: 'var(--exam-bg)',
             borderColor: 'var(--exam-border)',
           }}
         >
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                id="btn-exit-exam"
-                type="button"
-                onClick={() => {
-                  onStopSpeech();
-                  onExit();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-100"
-                style={{ borderColor: 'var(--exam-border)' }}
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Kho đề
-              </button>
-              <div>
-                <div className="kr-text text-sm font-bold sm:text-base">
-                  {unit.isMockExam
-                    ? unit.titleKr
-                    : `${unit.unitNumber}과 · ${unit.titleKr}`}
-                </div>
-                <div className="text-[11px]" style={{ color: 'var(--exam-muted)' }}>
-                  {unit.level} ·{' '}
-                  {unit.skill === 'reading' ? '읽기 3 (Đọc)' : '듣기 3 (Nghe)'} · Kéo thanh giữa để chỉnh cột
-                </div>
-              </div>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              id="btn-exit-exam"
+              type="button"
+              onClick={() => {
+                onStopSpeech();
+                onExit();
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors hover:border-[#4F46E5] hover:text-[#4F46E5]"
+              style={{ borderColor: 'var(--exam-border)' }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Kho đề</span>
+            </button>
+            <div className="min-w-0 truncate">
+              <span className="kr-text text-xs font-bold sm:text-sm">
+                {unit.isMockExam
+                  ? unit.titleKr
+                  : `${unit.unitNumber}과 · ${unit.titleKr}`}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {/* Countdown Timer */}
+            <div
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-xs font-bold ${
+                totalCountdownSec > 0 && displaySec <= 120
+                  ? 'border-rose-500 text-rose-600'
+                  : ''
+              }`}
+              style={
+                !(totalCountdownSec > 0 && displaySec <= 120)
+                  ? { borderColor: 'var(--exam-border)' }
+                  : undefined
+              }
+            >
+              <Clock className="h-3.5 w-3.5 opacity-60" />
+              {String(Math.floor(displaySec / 60)).padStart(2, '0')}:
+              {String(displaySec % 60).padStart(2, '0')}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* A- / A+ Font Size */}
+            <div
+              className="hidden items-center rounded-lg border text-[11px] font-bold sm:inline-flex"
+              style={{ borderColor: 'var(--exam-border)' }}
+            >
               <button
-                id="btn-toggle-highlights"
                 type="button"
-                onClick={() => setHideHighlights((h) => !h)}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors"
-                style={{
-                  borderColor: 'var(--exam-border)',
-                  backgroundColor: hideHighlights
-                    ? 'var(--exam-surface)'
-                    : 'transparent',
-                }}
+                onClick={() => setFontSizePx((s) => Math.max(13.5, s - 1))}
+                className="px-2 py-1 hover:text-[#4F46E5]"
+                title="Giảm cỡ chữ"
               >
-                {hideHighlights ? (
-                  <EyeOff className="h-3.5 w-3.5 text-amber-500" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5 text-[#4F46E5]" />
-                )}
-                <span className="hidden sm:inline">
-                  {hideHighlights ? 'Đang ẩn Highlight' : 'Hiện Highlight'}
-                </span>
+                A-
               </button>
-
-              <div
-                className="inline-flex items-center rounded-xl border p-0.5 text-[11px] font-semibold"
+              <button
+                type="button"
+                onClick={() => setFontSizePx((s) => Math.min(19.5, s + 1))}
+                className="border-l px-2 py-1 hover:text-[#4F46E5]"
                 style={{ borderColor: 'var(--exam-border)' }}
+                title="Tăng cỡ chữ"
               >
-                {(
-                  [
-                    { id: 'paper', label: 'Paper' },
-                    { id: 'sepia', label: 'Sepia' },
-                    { id: 'slate', label: 'Slate' },
-                  ] as { id: ExamTheme; label: string }[]
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    id={`btn-theme-${t.id}`}
-                    type="button"
-                    onClick={() => onChangeTheme(t.id)}
-                    className={`rounded-lg px-2.5 py-1 transition-colors ${
-                      examTheme === t.id
-                        ? 'bg-[#4F46E5] text-white'
-                        : 'opacity-70 hover:opacity-100'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+                A+
+              </button>
+            </div>
 
-              <div
-                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-xs ${
-                  totalCountdownSec > 0 && displaySec <= 120
-                    ? 'border-rose-500 text-rose-500'
-                    : ''
-                }`}
-                style={
-                  !(totalCountdownSec > 0 && displaySec <= 120)
-                    ? { borderColor: 'var(--exam-border)' }
-                    : undefined
-                }
-              >
-                <Clock className="h-3.5 w-3.5 opacity-60" />
-                {String(Math.floor(displaySec / 60)).padStart(2, '0')}:
-                {String(displaySec % 60).padStart(2, '0')}
-              </div>
+            {/* Sans / Serif Toggle */}
+            <button
+              type="button"
+              onClick={() =>
+                setFontStyle((f) => (f === 'sans' ? 'serif' : 'sans'))
+              }
+              className="hidden rounded-lg border px-2 py-1 text-[11px] font-semibold hover:border-[#4F46E5] hover:text-[#4F46E5] md:inline-flex"
+              style={{ borderColor: 'var(--exam-border)' }}
+              title="Đổi font Sans / Serif"
+            >
+              {fontStyle === 'sans' ? 'Sans' : 'Serif'}
+            </button>
 
-              {!submitted ? (
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  id="btn-submit-unit"
-                  type="button"
-                  onClick={handleSubmit}
-                  className="rounded-xl bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#4338CA]"
-                >
-                  Nộp bài
-                </motion.button>
+            {/* 1-Click 3-Theme Eye-Care Cycle */}
+            <button
+              id="btn-exam-theme-cycle"
+              type="button"
+              onClick={cycleExamTheme}
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold hover:border-[#4F46E5]"
+              style={{ borderColor: 'var(--exam-border)' }}
+              title="Chuyển 3 chế độ: Sáng chuẩn thi → Giấy kem → Đêm dịu mắt"
+            >
+              {examTheme === 'paper' ? (
+                <Sun className="h-3.5 w-3.5 text-amber-500" />
+              ) : examTheme === 'sepia' ? (
+                <Sunset className="h-3.5 w-3.5 text-amber-600" />
               ) : (
-                <div className="flex items-center gap-1.5">
-                  {wrongCount > 0 && (
-                    <button
-                      id="btn-retry-wrong"
-                      type="button"
-                      onClick={handleRetryWrong}
-                      className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Làm lại {wrongCount} câu sai
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleResetAll}
-                    className="rounded-xl border px-3 py-1.5 text-xs font-semibold"
-                    style={{ borderColor: 'var(--exam-border)' }}
-                  >
-                    Làm mới
-                  </button>
-                </div>
+                <Moon className="h-3.5 w-3.5 text-indigo-400" />
               )}
-            </div>
+              <span className="hidden md:inline">
+                {examTheme === 'paper'
+                  ? 'Sáng'
+                  : examTheme === 'sepia'
+                    ? 'Giấy kem'
+                    : 'Đêm dịu'}
+              </span>
+            </button>
+
+            {/* Eye Toggle Hide/Show Highlights */}
+            <button
+              id="btn-toggle-highlights"
+              type="button"
+              onClick={() => setHideHighlights((h) => !h)}
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors hover:border-[#4F46E5]"
+              style={{
+                borderColor: 'var(--exam-border)',
+                backgroundColor: hideHighlights
+                  ? 'var(--exam-surface)'
+                  : 'transparent',
+              }}
+              title="Ẩn/Hiện toàn bộ Highlight"
+            >
+              {hideHighlights ? (
+                <EyeOff className="h-3.5 w-3.5 text-amber-500" />
+              ) : (
+                <Eye className="h-3.5 w-3.5 text-[#4F46E5]" />
+              )}
+              <span className="hidden lg:inline">
+                {hideHighlights ? 'Đang ẩn' : 'Highlight'}
+              </span>
+            </button>
           </div>
         </header>
 
@@ -1409,13 +1572,115 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           />
         )}
 
-        {/* Resizable Split-Pane Workspace */}
+        {/* Resizable Split-Pane Workspace (22%–78%) */}
         <ResizableSplitPane
-          storageKey={`kpeak_split_${unit.skill}_v1`}
+          storageKey={`kpeak_split_${unit.skill}_v2`}
           left={leftPaneNode}
           right={rightPaneNode}
-          defaultLeftPercent={55}
+          defaultLeftPercent={50}
+          heightOffsetPx={unit.skill === 'listening' ? 168 : 96}
         />
+
+        {/* Fixed h-12 Bottom Exam Navigator */}
+        <footer
+          id="exam-bottom-navigator"
+          className="sticky bottom-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-t px-3 sm:px-5"
+          style={{
+            backgroundColor: 'var(--exam-bg)',
+            borderColor: 'var(--exam-border)',
+          }}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
+            <span className="shrink-0 rounded bg-[#F1F5F9] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              PART 1 · {Object.keys(answers).length}/{unit.questions.length}
+            </span>
+            <div className="flex items-center gap-1">
+              {unit.questions.map((q, idx) => {
+                const answered = Boolean(answers[q.id]);
+                const active = idx === activeQuestionIdx;
+                const right = submitted && isQuestionCorrect(q, answers[q.id]);
+                const wrong = submitted && !right;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => scrollToQuestion(idx)}
+                    className={`flex h-7 min-w-7 items-center justify-center rounded-[4px] border font-mono text-[11px] font-bold transition-colors ${
+                      submitted
+                        ? right
+                          ? 'border-emerald-500 bg-emerald-500 text-white'
+                          : wrong
+                            ? 'border-rose-500 bg-rose-500 text-white'
+                            : 'border-slate-300'
+                        : active
+                          ? 'border-[#1E293B] bg-[#1E293B] text-white'
+                          : answered
+                            ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5]'
+                            : 'border-slate-300 text-slate-600 hover:border-[#4F46E5]'
+                    }`}
+                  >
+                    {q.number}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => scrollToQuestion(activeQuestionIdx - 1)}
+              disabled={activeQuestionIdx <= 0}
+              aria-label="Câu trước"
+              className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white disabled:opacity-35"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToQuestion(activeQuestionIdx + 1)}
+              disabled={activeQuestionIdx >= unit.questions.length - 1}
+              aria-label="Câu tiếp theo"
+              className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white disabled:opacity-35"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+
+            {!submitted ? (
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                id="btn-submit-unit"
+                type="button"
+                onClick={handleSubmit}
+                className="ml-1 rounded-lg bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#4338CA]"
+              >
+                Nộp bài
+              </motion.button>
+            ) : (
+              <div className="ml-1 flex items-center gap-1.5">
+                {wrongCount > 0 && (
+                  <button
+                    id="btn-retry-wrong"
+                    type="button"
+                    onClick={handleRetryWrong}
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Làm lại sai</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetAll}
+                  className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                  style={{ borderColor: 'var(--exam-border)' }}
+                >
+                  Làm mới
+                </button>
+              </div>
+            )}
+          </div>
+        </footer>
 
         <DragOverlay>
           {activeDragData ? (

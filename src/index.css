@@ -68,41 +68,44 @@
   transition: background-color 140ms ease, color 140ms ease;
 }
 
-/* Exam Theme: Paper Real (#FFFFFF) */
+/* Exam Theme: Paper Real (Calm Official Surface) */
 .exam-theme-paper {
   --exam-bg: #ffffff;
-  --exam-surface: #f8fafc;
-  --exam-border: #e2e8f0;
-  --exam-text: #1e293b;
+  --exam-left-bg: #f8fafc;
+  --exam-surface: #f1f5f9;
+  --exam-border: #cbd5e1;
+  --exam-text: #1f2937;
   --exam-muted: #64748b;
-  --hl1-bg: #fef08a;
-  --hl1-text: #1e293b;
+  --hl1-bg: #e9c46a;
+  --hl1-text: #1f2937;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
 
-/* Exam Theme: Warm Sepia (#F7F3E9) */
+/* Exam Theme: Warm Cream (#FAF6EE) */
 .exam-theme-sepia {
-  --exam-bg: #f7f3e9;
-  --exam-surface: #efe9da;
-  --exam-border: #dfd6c3;
+  --exam-bg: #faf6ee;
+  --exam-left-bg: #f5efe2;
+  --exam-surface: #efe7d6;
+  --exam-border: #ddd2bc;
   --exam-text: #2c241b;
   --exam-muted: #6b5b49;
-  --hl1-bg: rgba(234, 179, 8, 0.32);
-  --hl1-text: #2c241b;
+  --hl1-bg: #e9c46a;
+  --hl1-text: #1f2937;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
 
-/* Exam Theme: Soft Slate (#16181D) */
+/* Exam Theme: Soft Night (#0F172A) */
 .exam-theme-slate {
-  --exam-bg: #16181d;
-  --exam-surface: #1e2128;
-  --exam-border: #2e3340;
+  --exam-bg: #0f172a;
+  --exam-left-bg: #131c31;
+  --exam-surface: #1e293b;
+  --exam-border: #334155;
   --exam-text: #e2e8f0;
   --exam-muted: #94a3b8;
-  --hl1-bg: rgba(250, 204, 21, 0.28);
-  --hl1-text: #fef9c3;
+  --hl1-bg: rgba(233, 196, 106, 0.38);
+  --hl1-text: #fef3c7;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
@@ -193,4 +196,69 @@
 
 .kpeak-marquee-track:hover {
   animation-play-state: paused;
+}
+
+/* ==========================================================================
+   v5.2 HIGH-VISIBILITY HOLOGRAPHIC FOIL SPARKLE ANIMATIONS
+   ========================================================================== */
+@keyframes holoShimmerSweep {
+  0% {
+    transform: translateX(-160%) skewX(-25deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateX(220%) skewX(-25deg);
+    opacity: 0;
+  }
+}
+
+@keyframes holoStarTwinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.68) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22) rotate(22deg);
+  }
+}
+
+.holo-shimmer-beam {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 25%,
+    rgba(255, 255, 255, 0.78) 50%,
+    rgba(254, 243, 199, 0.35) 68%,
+    transparent 100%
+  );
+  transform: translateX(-160%) skewX(-25deg);
+}
+
+.group:hover .holo-shimmer-beam,
+.holo-active .holo-shimmer-beam {
+  animation: holoShimmerSweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.holo-sparkle-star {
+  animation: holoStarTwinkle 1.9s ease-in-out infinite;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.95), 0 0 14px rgba(254, 240, 138, 0.85);
+}
+
+/* Zero-shift dotted underline for highlighted spans with notes */
+.hl-has-note {
+  text-decoration: underline dotted #4f46e5;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+}
+
+.hl-level-2.hl-has-note {
+  text-decoration-color: #fde68a;
 }

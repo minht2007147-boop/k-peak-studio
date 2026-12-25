@@ -16,6 +16,7 @@ import { GrammarExamRoom } from './components/GrammarExamRoom';
 import { GrammarView } from './components/GrammarView';
 import { Navbar, type MainNavTab } from './components/Navbar';
 import { PricingPage } from './components/PricingPage';
+import { SpeakingExamRoom } from './components/SpeakingExamRoom';
 import { SrsProfileView } from './components/SrsProfileView';
 import { TrackLibraryView } from './components/TrackLibraryView';
 import { UnitLibrary } from './components/UnitLibrary';
@@ -25,9 +26,15 @@ import {
   type CheckoutPlanInfo,
 } from './components/VipCheckoutModal';
 import { GRAMMAR_MOCK_PACK, GRAMMAR_UNIT_PACKS } from './data/grammarUnits';
+import { SPEAKING_UNIT_PACKS } from './data/speakingUnits';
 import { useKPeakStore } from './hooks/useKPeakStore';
 import { useSpeech } from './hooks/useSpeech';
-import type { ExamTheme, GrammarUnitPack, UnitPack } from './types';
+import type {
+  ExamTheme,
+  GrammarUnitPack,
+  SpeakingUnitPack,
+  UnitPack,
+} from './types';
 
 function getInitialTabFromPath(): MainNavTab {
   if (typeof window !== 'undefined' && window.location.pathname === '/pricing') {
@@ -43,6 +50,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<MainNavTab>(getInitialTabFromPath);
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
   const [activeGrammarId, setActiveGrammarId] = useState<string | null>(null);
+  const [activeSpeakingId, setActiveSpeakingId] = useState<string | null>(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [mockPickerOpen, setMockPickerOpen] = useState(false);
@@ -64,6 +72,10 @@ export function App() {
     ? activeGrammarId === GRAMMAR_MOCK_PACK.id
       ? GRAMMAR_MOCK_PACK
       : GRAMMAR_UNIT_PACKS.find((g) => g.id === activeGrammarId)
+    : undefined;
+
+  const activeSpeakingPack: SpeakingUnitPack | undefined = activeSpeakingId
+    ? SPEAKING_UNIT_PACKS.find((s) => s.id === activeSpeakingId)
     : undefined;
 
   const mockReading = store.units.find((u) => u.isMockExam && u.skill === 'reading');
@@ -117,13 +129,22 @@ export function App() {
 
   const openUnit = (unit: UnitPack) => {
     setActiveGrammarId(null);
+    setActiveSpeakingId(null);
     setActiveUnitId(unit.id);
     window.scrollTo({ top: 0 });
   };
 
   const openGrammarPack = (pack: GrammarUnitPack) => {
     setActiveUnitId(null);
+    setActiveSpeakingId(null);
     setActiveGrammarId(pack.id);
+    window.scrollTo({ top: 0 });
+  };
+
+  const openSpeakingPack = (pack: SpeakingUnitPack) => {
+    setActiveUnitId(null);
+    setActiveGrammarId(null);
+    setActiveSpeakingId(pack.id);
     window.scrollTo({ top: 0 });
   };
 
@@ -196,6 +217,48 @@ export function App() {
     );
   }
 
+  // Korean Speaking Studio (말하기 3)
+  if (activeSpeakingPack) {
+    return (
+      <SpeakingExamRoom
+        pack={activeSpeakingPack}
+        examTheme={store.examTheme}
+        onChangeTheme={store.setExamTheme}
+        onSaveSrs={(phrase, contextSentence, note) =>
+          store.addSrsCard({
+            phrase,
+            contextSentence,
+            note,
+            unitId: activeSpeakingPack.id,
+            unitTitle: `${activeSpeakingPack.unitNumber}과 말하기 · ${activeSpeakingPack.titleKr}`,
+          })
+        }
+        onSpeakText={(text, id, rate) => speech.speakText(text, rate ?? 0.95, id)}
+        onStopSpeech={speech.stop}
+        speakingId={speech.speakingId}
+        onCompleteSpeaking={(durationSec) => {
+          store.saveUnitProgress(activeSpeakingPack.id, (prev) => ({
+            ...prev,
+            status: 'completed',
+            submitted: true,
+            lastScore: 100,
+            bestScore: 100,
+          }));
+          store.recordHistory({
+            unitId: activeSpeakingPack.id,
+            unitTitle: `${activeSpeakingPack.code} · ${activeSpeakingPack.titleKr}`,
+            skill: 'speaking',
+            correct: 1,
+            total: 1,
+            scorePercent: 100,
+            durationSec,
+          });
+        }}
+        onExit={() => setActiveSpeakingId(null)}
+      />
+    );
+  }
+
   const appThemeClass =
     store.examTheme === 'sepia'
       ? 'app-theme-sepia'
@@ -233,26 +296,27 @@ export function App() {
           >
             {(activeTab === 'library' ||
               activeTab === 'reading' ||
-              activeTab === 'listening') && (
+              activeTab === 'listening' ||
+              activeTab === 'speaking') && (
               <UnitLibrary
                 mode={activeTab}
                 theme={store.examTheme}
                 units={store.units}
+                speakingUnits={SPEAKING_UNIT_PACKS}
                 progressMap={store.progressMap}
                 audioMetaMap={store.audioMetaMap}
                 vipStatus={store.vipStatus}
                 examGoal={store.examGoal}
                 onUpdateExamGoal={store.updateExamGoal}
-                studiedDays={store.studiedDays}
-                streakCount={store.streakCount}
-                onToggleStudiedDay={store.toggleStudiedDay}
                 history={store.history}
                 srsCards={store.srsCards}
                 onOpenUnit={openUnit}
                 onOpenGrammarPack={openGrammarPack}
+                onOpenSpeakingPack={openSpeakingPack}
                 onRequestVipUnlock={openVipUpgradeModal}
                 onOpenImportStudio={() => setStudioOpen(true)}
                 onJumpToSrs={() => navigateTab('srs')}
+                onJumpToTracks={() => navigateTab('tracks')}
               />
             )}
 
