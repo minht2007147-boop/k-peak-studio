@@ -68,7 +68,7 @@ type StatusFilter =
   | 'completed'
   | 'free'
   | 'vip';
-type ScopePill = 'all' | 'mock' | '1-5' | '6-10' | 'tracks' | 'topik';
+type ScopePill = 'all' | 'mock' | '1-5' | '6-10' | 'extra' | 'tracks' | 'topik';
 type SkillPill = 'all' | 'reading' | 'listening' | 'grammar' | 'speaking' | 'srs';
 
 const QUESTION_TYPE_CHIPS = [
@@ -500,11 +500,11 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
       });
     }
 
-    // 3. Reading 1–10
+    // 3. Reading 1–15
     for (const u of readingUnits) {
       const code = getUnitCode(u);
       const totalQ = u.questions?.length ?? 0;
-      const isFreeUnit = u.unitNumber <= 3;
+      const isFreeUnit = u.unitNumber <= 3 || u.unitNumber >= 11;
       const isLocked = !isFreeUnit && !hasVip;
       const prog = safeProgress[u.id];
       items.push({
@@ -521,9 +521,9 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         questionCount: totalQ,
         questionTags: deriveUnitTags(u),
         structureNotes: [
-          `${u.paragraphs?.length ?? 3} đoạn văn chuẩn giáo trình ${u.unitNumber}과`,
-          `${totalQ} câu hỏi đa dạng (Kéo thả · Trắc nghiệm · O/X)`,
-          'Giải thích 4 lớp + Quiz 8 từ vựng cuối bài',
+          `${u.paragraphs?.length ?? 2} đoạn văn chuẩn giáo trình ${u.unitNumber <= 10 ? `${u.unitNumber}과` : `Đề mở rộng #${u.unitNumber - 10}`}`,
+          `${totalQ} câu hỏi đa dạng (${deriveUnitTags(u).slice(0, 3).join(' · ')})`,
+          'Giải thích 4 lớp + Quiz Từ vựng cuối bài',
         ],
         isFreeUnit,
         isLocked,
@@ -539,11 +539,11 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
       });
     }
 
-    // 4. Listening 1–10
+    // 4. Listening 1–15
     for (const u of listeningUnits) {
       const code = getUnitCode(u);
       const totalQ = u.questions?.length ?? 0;
-      const isFreeUnit = u.unitNumber <= 3;
+      const isFreeUnit = u.unitNumber <= 3 || u.unitNumber >= 11;
       const isLocked = !isFreeUnit && !hasVip;
       const prog = safeProgress[u.id];
       const hasMp3 = Boolean(
@@ -565,7 +565,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         questionTags: deriveUnitTags(u),
         structureNotes: [
           u.trackNumber ? `Audio mặc định: Track ${u.trackNumber}.mp3 (hoặc TTS ko-KR)` : 'Hỗ trợ Audio MP3 / TTS',
-          `${u.transcript?.length ?? 6} lượt thoại song ngữ có mốc giây`,
+          `${u.transcript?.length ?? 4} lượt thoại song ngữ có mốc giây`,
           'Nhảy đoạn dẫn chứng + Quiz từ vựng chốt bài',
         ],
         isFreeUnit,
@@ -582,10 +582,10 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
       });
     }
 
-    // 5. Grammar 1–10
+    // 5. Grammar 1–15
     for (const gp of GRAMMAR_UNIT_PACKS) {
       const totalQ = gp.questions?.length ?? 0;
-      const isFreeUnit = gp.unitNumber <= 3;
+      const isFreeUnit = gp.unitNumber <= 3 || gp.unitNumber >= 11;
       const isLocked = !isFreeUnit && !hasVip;
       const prog = safeProgress[gp.id];
       items.push({
@@ -602,7 +602,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         questionCount: totalQ,
         questionTags: ['Điền chỗ trống (㉠/㉡)', 'Hội thoại'],
         structureNotes: [
-          `${gp.patterns?.length ?? 3} cấu trúc ngữ pháp cốt lõi ${gp.unitNumber}과`,
+          `${gp.patterns?.length ?? 3} cấu trúc ngữ pháp cốt lõi`,
           `${gp.contextBlanks?.length ?? 2} ô trống tương tác xuyên cột`,
           'Phân biệt cặp dễ nhầm & Quiz từ vựng chốt bài',
         ],
@@ -726,6 +726,9 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         return false;
       }
       if (scopePill === '6-10' && (card.isMock || card.unitNumber < 6 || card.unitNumber > 10)) {
+        return false;
+      }
+      if (scopePill === 'extra' && (card.isMock || card.unitNumber < 11)) {
         return false;
       }
       if (scopePill === 'topik' && !card.isMock && card.unitNumber < 7) return false;
@@ -931,15 +934,15 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#64748B]">
               <span>
-                Đọc 3 <strong className="text-indigo-600">({readDone}/10)</strong>
+                Đọc 3 <strong className="text-indigo-600">({readDone}/{readingUnits.length})</strong>
               </span>
               <span>·</span>
               <span>
-                Nghe 3 <strong className="text-emerald-600">({listenDone}/10)</strong>
+                Nghe 3 <strong className="text-emerald-600">({listenDone}/{listeningUnits.length})</strong>
               </span>
               <span>·</span>
               <span>
-                Ngữ pháp 3 <strong className="text-violet-600">({gramDone}/10)</strong>
+                Ngữ pháp 3 <strong className="text-violet-600">({gramDone}/{GRAMMAR_UNIT_PACKS.length})</strong>
               </span>
               <span>·</span>
               <span>
@@ -1082,6 +1085,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
                   { id: 'mock', label: 'Đề Tổng hợp' },
                   { id: '1-5', label: '1과–5과' },
                   { id: '6-10', label: '6과–10과' },
+                  { id: 'extra', label: 'Đề mở rộng (15)' },
                   { id: 'tracks', label: '160 Track MP3' },
                   { id: 'topik', label: 'TOPIK II' },
                 ] as { id: ScopePill; label: string }[]

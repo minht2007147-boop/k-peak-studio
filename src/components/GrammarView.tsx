@@ -180,7 +180,7 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
           {/* 10 Grammar Practice Units Grid */}
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
             {GRAMMAR_UNIT_PACKS.map((gp) => {
-              const isFreeUnit = gp.unitNumber <= 3;
+              const isFreeUnit = gp.unitNumber <= 3 || gp.unitNumber >= 11;
               const isLocked = !isFreeUnit && !hasVip;
               const prog = progressMap[gp.id];
 

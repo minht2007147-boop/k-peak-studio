@@ -8,6 +8,8 @@ import {
   setDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { EXTRA_LISTENING_TESTS } from '../data/extraListeningTests';
+import { EXTRA_READING_TESTS } from '../data/extraReadingTests';
 import { LISTENING_UNITS } from '../data/listeningUnits';
 import { READING_UNITS } from '../data/readingUnits';
 import {
@@ -39,7 +41,12 @@ import type {
 } from '../types';
 import { useLocalStorage } from './useLocalStorage';
 
-const INITIAL_UNITS: UnitPack[] = [...READING_UNITS, ...LISTENING_UNITS];
+const INITIAL_UNITS: UnitPack[] = [
+  ...READING_UNITS,
+  ...EXTRA_READING_TESTS,
+  ...LISTENING_UNITS,
+  ...EXTRA_LISTENING_TESTS,
+];
 
 const STORAGE_KEYS = {
   CUSTOM_UNITS: 'kpeak_custom_units_v2',

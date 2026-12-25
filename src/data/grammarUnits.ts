@@ -1,3 +1,4 @@
+import { EXTRA_GRAMMAR_TESTS } from './extraGrammarTests';
 import { GRAMMAR_EXAM_QUESTIONS, GRAMMAR_PATTERNS } from './grammarData';
 import type { GrammarContextBlank, GrammarQuestion, GrammarUnitPack } from '../types';
 
@@ -579,8 +580,8 @@ const GRAMMAR_UNIT_SEEDS: UnitGrammarSeed[] = [
   },
 ];
 
-export const GRAMMAR_UNIT_PACKS: GrammarUnitPack[] = GRAMMAR_UNIT_SEEDS.map(
-  (seed) => {
+export const GRAMMAR_UNIT_PACKS: GrammarUnitPack[] = [
+  ...GRAMMAR_UNIT_SEEDS.map((seed) => {
     const unitPatterns = GRAMMAR_PATTERNS.filter(
       (p) => p.unitNumber === seed.unitNumber,
     );
@@ -609,8 +610,9 @@ export const GRAMMAR_UNIT_PACKS: GrammarUnitPack[] = GRAMMAR_UNIT_SEEDS.map(
       patterns: unitPatterns,
       questions: combinedQuestions,
     };
-  },
-);
+  }),
+  ...EXTRA_GRAMMAR_TESTS,
+];
 
 export const GRAMMAR_MOCK_PACK: GrammarUnitPack = {
   id: 'kh3-gram-mock',

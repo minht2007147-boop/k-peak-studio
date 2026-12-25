@@ -1,0 +1,546 @@
+import { GRAMMAR_PATTERNS } from './grammarData';
+import type { GrammarUnitPack } from '../types';
+
+function pickPatterns(unitNums: number[]) {
+  const matched = GRAMMAR_PATTERNS.filter((p) =>
+    unitNums.includes(p.unitNumber),
+  );
+  return matched.length > 0 ? matched.slice(0, 4) : GRAMMAR_PATTERNS.slice(0, 3);
+}
+
+export const EXTRA_GRAMMAR_TESTS: GrammarUnitPack[] = [
+  // ===================== EXTRA GRAMMAR 1 (KH3-G11) =====================
+  {
+    id: 'kh3-gram-11',
+    unitNumber: 11,
+    code: 'KH3-G11',
+    titleKr: '이유·원인 핵심 문법 집중 훈련',
+    titleVn: 'Đề chuyên sâu Ngữ pháp 1 · Nguyên nhân & Lý do (-느라고 · -탓에 · -거든요)',
+    estimatedMinutes: 15,
+    contextTitleKr: '지각 사유와 과제 마감 대화 완성',
+    contextBlanks: [
+      {
+        slotId: 'g11-slot-a',
+        label: '㉠',
+        speaker: '민수',
+        beforeKr: '어젯밤에 발표 자료를 수정하',
+        afterKr: ' 새벽 3시가 넘어서야 잠들었어요.',
+        vn: 'Tối qua vì mải sửa tài liệu thuyết trình nên quá 3 giờ sáng mình mới ngủ được.',
+      },
+      {
+        slotId: 'g11-slot-b',
+        label: '㉡',
+        speaker: '지연',
+        beforeKr: '갑자기 폭설이 내린 ',
+        afterKr: ' 버스가 30분이나 연착되었어요.',
+        vn: 'Tại tuyết rơi dày đột ngột nên xe buýt bị trễ hẳn 30 phút.',
+      },
+    ],
+    patterns: pickPatterns([1, 2, 6]),
+    questions: [
+      {
+        id: 'g11-q1',
+        number: 1,
+        unitNumber: 11,
+        category: 'cross_pane_match',
+        slotId: 'g11-slot-a',
+        promptKr: '왼쪽 대화 [ ㉠ ]에 가장 알맞은 연결 어미를 끌어다 놓으세요.',
+        options: [
+          { key: 'a', text: '느라고' },
+          { key: 'b', text: '탓에' },
+          { key: 'c', text: ' 덕분에' },
+          { key: 'd', text: '-(으)려면' },
+        ],
+        correctKey: 'a',
+        explanationVn:
+          'Cùng chủ ngữ thực hiện hành động (수정하다) dẫn đến hệ quả tiêu cực (ngủ muộn lúc 3 giờ sáng) -> dùng -느라고.',
+        formulaTip: 'V-느라고: chỉ gắn với động từ hành động, 2 vế cùng chủ ngữ, vế sau thường là kết quả không mong muốn.',
+        fullTranslation: 'Tối qua vì mải sửa tài liệu thuyết trình nên quá 3 giờ sáng tôi mới ngủ.',
+      },
+      {
+        id: 'g11-q2',
+        number: 2,
+        unitNumber: 11,
+        category: 'cross_pane_match',
+        slotId: 'g11-slot-b',
+        promptKr: '왼쪽 대화 [ ㉡ ]에 가장 알맞은 표현을 끌어다 놓으세요.',
+        options: [
+          { key: 'a', text: '느라고' },
+          { key: 'b', text: '탓에' },
+          { key: 'c', text: '덕분에' },
+          { key: 'd', text: '-(으)려면' },
+        ],
+        correctKey: 'b',
+        explanationVn:
+          'Nguyên nhân dẫn đến kết quả tiêu cực (xe buýt trễ 30 phút) đi sau định ngữ quá khứ 내린 -> dùng 탓에.',
+        formulaTip: '-(으)ㄴ/는 탓에 (kết quả xấu) đối lập hoàn toàn với 덕분에 (kết quả tốt).',
+        fullTranslation: 'Do tuyết rơi dày đột ngột nên xe buýt bị trễ tới 30 phút.',
+      },
+      {
+        id: 'g11-q3',
+        number: 3,
+        unitNumber: 11,
+        category: 'dialogue',
+        dialogueA: '수진 씨, 오늘따라 왜 이렇게 기분이 좋아 보여요?',
+        promptKr: '대화 B의 빈칸에 가장 자연스러운 문장을 고르세요.',
+        options: [
+          { key: '1', text: '아침에 장학금 합격 문자를 받았거든요.' },
+          { key: '2', text: '아침에 장학금 합격 문자를 받느라고요.' },
+          { key: '3', text: '아침에 장학금 합격 문자를 받은 탓에요.' },
+          { key: '4', text: '아침에 장학금 합격 문자를 받으려면요.' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Giải thích lý do mới mà người nghe chưa biết (nhận tin nhắn đậu học bổng) -> dùng -거든요.',
+        formulaTip: '-거든요 dùng khi cung cấp lý do/thông tin mới cho người nghe.',
+        fullTranslation: 'Tại sáng nay mình nhận được tin nhắn đậu học bổng đấy mà.',
+      },
+      {
+        id: 'g11-q4',
+        number: 4,
+        unitNumber: 11,
+        category: 'error_spot',
+        promptKr: '다음 중 문법적으로 어색하거나 틀린 문장을 고르세요.',
+        options: [
+          { key: '1', text: '전화를 받느라고 내릴 정류장을 지나쳤어요.' },
+          { key: '2', text: '선배님 덕분에 한국 생활에 빨리 적응할 수 있었어요.' },
+          { key: '3', text: '날씨가 춥느라고 감기에 걸렸어요.' },
+          { key: '4', text: '길이 막힌 탓에 회의에 10분 늦었습니다.' },
+        ],
+        correctKey: '3',
+        explanationVn:
+          'Câu (3) sai vì 춥다 là tính từ (trạng thái thời tiết), KHÔNG thể gắn -느라고 (chỉ dùng cho động từ hành động có chủ đích). Phải sửa thành 추워서 / 추운 탓에.',
+        formulaTip: '-느라고 tuyệt đối không đi với tính từ (춥다, 바쁘다, 아프다).',
+        fullTranslation: 'Vì trời lạnh nên tôi bị cảm (câu 3 dùng sai ngữ pháp).',
+      },
+    ],
+  },
+
+  // ===================== EXTRA GRAMMAR 2 (KH3-G12) =====================
+  {
+    id: 'kh3-gram-12',
+    unitNumber: 12,
+    code: 'KH3-G12',
+    titleKr: '대조·양보·전환 문법 집중 훈련',
+    titleVn: 'Đề chuyên sâu Ngữ pháp 2 · Tương phản & Nhượng bộ (-는 반면에 · -아/어도 · -는데)',
+    estimatedMinutes: 15,
+    contextTitleKr: '기숙사와 자취방 비교 토론',
+    contextBlanks: [
+      {
+        slotId: 'g12-slot-a',
+        label: '㉠',
+        speaker: '현우',
+        beforeKr: '기숙사는 비용이 저렴한 ',
+        afterKr: ' 통금 시간이나 공동 규칙을 지켜야 해서 조금 불편해요.',
+        vn: 'Ký túc xá chi phí rẻ, ngược lại phải tuân thủ giờ giới nghiêm và nội quy chung nên hơi bất tiện.',
+      },
+      {
+        slotId: 'g12-slot-b',
+        label: '㉡',
+        speaker: '유나',
+        beforeKr: '맞아요. 그래도 학교랑 가까우니까 아무리 늦잠을 자',
+        afterKr: ' 수업에 지각할 걱정은 없겠네요.',
+        vn: 'Đúng đấy. Cơ mà vì gần trường nên dù có ngủ nướng đến mấy cũng không lo trễ giờ học nhỉ.',
+      },
+    ],
+    patterns: pickPatterns([3, 4, 7]),
+    questions: [
+      {
+        id: 'g12-q1',
+        number: 1,
+        unitNumber: 12,
+        category: 'cross_pane_match',
+        slotId: 'g12-slot-a',
+        promptKr: '왼쪽 대화 [ ㉠ ]에 알맞은 대조 표현을 끌어다 놓으세요.',
+        options: [
+          { key: 'a', text: '반면에' },
+          { key: 'b', text: '도' },
+          { key: 'c', text: '기 때문에' },
+          { key: 'd', text: '느라고' },
+        ],
+        correctKey: 'a',
+        explanationVn:
+          'So sánh hai mặt ưu – nhược điểm đối lập (rẻ ↔ hơi bất tiện) đi sau tính từ 저렴한 -> dùng 반면에.',
+        formulaTip: 'A-(으)ㄴ 반면에 / V-는 반면에: so sánh hai mặt đối lập một cách khách quan.',
+        fullTranslation: 'Ký túc xá thì chi phí rẻ, ngược lại phải tuân thủ nội quy chung nên hơi bất tiện.',
+      },
+      {
+        id: 'g12-q2',
+        number: 2,
+        unitNumber: 12,
+        category: 'cross_pane_match',
+        slotId: 'g12-slot-b',
+        promptKr: '왼쪽 대화 [ ㉡ ]에 ‘아무리’와 호응하는 어미를 끌어다 놓으세요.',
+        options: [
+          { key: 'a', text: '반면에' },
+          { key: 'b', text: '도' },
+          { key: 'c', text: '기 때문에' },
+          { key: 'd', text: '느라고' },
+        ],
+        correctKey: 'b',
+        explanationVn:
+          'Phó từ 아무리 (dù... đến mấy) luôn đi cặp với -아/어도 (자 + 도 -> 자도).',
+        formulaTip: '아무리 + V/A-아/어도: nhượng bộ mạnh (dù có... thế nào đi nữa).',
+        fullTranslation: 'Dù có ngủ nướng thế nào đi nữa cũng không lo bị trễ giờ học.',
+      },
+      {
+        id: 'g12-q3',
+        number: 3,
+        unitNumber: 12,
+        category: 'combine',
+        promptKr:
+          '두 문장을 가장 자연스럽게 연결한 것을 고르세요: "지하철은 출퇴근 시간에 빠르다. + 사람이 너무 많아서 복잡하다."',
+        options: [
+          { key: '1', text: '지하철은 출퇴근 시간에 빠른 반면에 사람이 너무 많아서 복잡하다.' },
+          { key: '2', text: '지하철은 출퇴근 시간에 빠르느라고 사람이 너무 많아서 복잡하다.' },
+          { key: '3', text: '지하철은 출퇴근 시간에 빠르기 마련이지만 사람이 복잡하다.' },
+          { key: '4', text: '지하철은 출퇴근 시간에 빠를 뻔했지만 사람이 복잡하다.' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Nêu ưu điểm (nhanh giờ cao điểm) đối lập nhược điểm (đông đúc chật chội) -> 빠른 반면에 là chuẩn nhất.',
+        formulaTip: '빠르다 (tính từ không patchim) + -ㄴ 반면에 -> 빠른 반면에.',
+        fullTranslation: 'Tàu điện ngầm nhanh vào giờ cao điểm, ngược lại rất đông người nên chật chội.',
+      },
+      {
+        id: 'g12-q4',
+        number: 4,
+        unitNumber: 12,
+        category: 'context',
+        promptKr: '빈칸에 들어갈 가장 알맞은 표현을 고르세요: "그 식당은 음식이 맛있기는 (    ) 가격이 너무 비싸서 자주 못 가요."',
+        options: [
+          { key: '1', text: '하지만' },
+          { key: '2', text: '하므로' },
+          { key: '3', text: '하느라고' },
+          { key: '4', text: '하려면' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Cấu trúc -기는 하지만 (tuy là ngon thật đấy nhưng mà giá đắt quá nên không đi thường xuyên được) -> 하지만.',
+        formulaTip: 'V/A-기는 하지만: thừa nhận vế trước nhưng nhấn mạnh sự đối lập ở vế sau.',
+        fullTranslation: 'Quán đó đồ ăn tuy ngon thật nhưng giá đắt quá nên không thể đi thường xuyên.',
+      },
+    ],
+  },
+
+  // ===================== EXTRA GRAMMAR 3 (KH3-G13) =====================
+  {
+    id: 'kh3-gram-13',
+    unitNumber: 13,
+    code: 'KH3-G13',
+    titleKr: '추측·판단·경험 회상 문법 집중 훈련',
+    titleVn: 'Đề chuyên sâu Ngữ pháp 3 · Phỏng đoán & Hồi tưởng (-는 모양이다 · -더라고요 · -을 뻔하다)',
+    estimatedMinutes: 15,
+    contextTitleKr: '시험 결과와 아찔했던 경험 이야기',
+    contextBlanks: [
+      {
+        slotId: 'g13-slot-a',
+        label: '㉠',
+        speaker: '지민',
+        beforeKr: '방금 도서관에 가 봤는데 시험 기간이라 빈자리가 하나도 없',
+        afterKr: '',
+        vn: 'Vừa nãy mình qua thư viện xem thử thì vì đang mùa thi nên chẳng còn chỗ trống nào cả.',
+      },
+      {
+        slotId: 'g13-slot-b',
+        label: '㉡',
+        speaker: '태현',
+        beforeKr: '아침에 알람을 못 들어서 하마터면 지각할 ',
+        afterKr: '',
+        vn: 'Sáng nay không nghe chuông báo thức nên suýt chút nữa là mình bị muộn học rồi.',
+      },
+    ],
+    patterns: pickPatterns([2, 5, 8]),
+    questions: [
+      {
+        id: 'g13-q1',
+        number: 1,
+        unitNumber: 13,
+        category: 'cross_pane_match',
+        slotId: 'g13-slot-a',
+        promptKr: '직접 보고 겪은 사실을 회상하여 전달하는 [ ㉠ ] 표현을 놓으세요.',
+        options: [
+          { key: 'a', text: '더라고요.' },
+          { key: 'b', text: '뻔했어요.' },
+          { key: 'c', text: '모양이에요.' },
+          { key: 'd', text: '마련이에요.' },
+        ],
+        correctKey: 'a',
+        explanationVn:
+          'Người nói trực tiếp đến thư viện chứng kiến và kể lại cho người nghe -> dùng -더라고요.',
+        formulaTip: '-더라고요 diễn tả hồi tưởng sự việc bản thân trực tiếp trải nghiệm/chứng kiến.',
+        fullTranslation: 'Vừa nãy mình ghé thư viện xem thì thấy chẳng còn chỗ trống nào cả.',
+      },
+      {
+        id: 'g13-q2',
+        number: 2,
+        unitNumber: 13,
+        category: 'cross_pane_match',
+        slotId: 'g13-slot-b',
+        promptKr: '‘하마터면’과 호응하여 아슬아슬했던 일을 나타내는 [ ㉡ ] 표현을 놓으세요.',
+        options: [
+          { key: 'a', text: '더라고요.' },
+          { key: 'b', text: '뻔했어요.' },
+          { key: 'c', text: '모양이에요.' },
+          { key: 'd', text: '마련이에요.' },
+        ],
+        correctKey: 'b',
+        explanationVn:
+          'Phó từ 하마터면 (suýt chút nữa) luôn đi kèm -(으)ㄹ 뻔했다 (suýt thì đã... nhưng may không xảy ra) -> 뻔했어요.',
+        formulaTip: '하마터면 + V-(으)ㄹ 뻔했다: luôn chia ở thì quá khứ.',
+        fullTranslation: 'Sáng nay suýt chút nữa thì tôi bị đi muộn rồi.',
+      },
+      {
+        id: 'g13-q3',
+        number: 3,
+        unitNumber: 13,
+        category: 'dialogue',
+        dialogueA: '밖에 사람들이 다 우산을 쓰고 걸어가고 있네요.',
+        promptKr: '상황을 보고 추측하는 B의 대답으로 가장 알맞은 것은?',
+        options: [
+          { key: '1', text: '그러게요. 밖에 비가 오는 모양이에요.' },
+          { key: '2', text: '그러게요. 밖에 비가 올 뻔했어요.' },
+          { key: '3', text: '그러게요. 밖에 비가 오느라고요.' },
+          { key: '4', text: '그러게요. 밖에 비가 오려면요.' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Dựa vào dấu hiệu quan sát trực tiếp (mọi người che ô ngoài đường) để suy đoán -> -(으)ㄴ/는 모양이다.',
+        formulaTip: 'V-는 모양이다 / A-(으)ㄴ 모양이다: suy đoán có căn cứ trực quan bên ngoài.',
+        fullTranslation: 'Công nhận. Có vẻ như ngoài trời đang mưa đấy.',
+      },
+      {
+        id: 'g13-q4',
+        number: 4,
+        unitNumber: 13,
+        category: 'error_spot',
+        promptKr: '다음 중 문법적으로 틀린 문장을 고르세요.',
+        options: [
+          { key: '1', text: '계단에서 미끄러져서 넘어질 뻔했어요.' },
+          { key: '2', text: '불이 꺼져 있는 걸 보니 아무도 없는 모양이에요.' },
+          { key: '3', text: '어제 그 영화를 봤는데 생각보다 아주 재미있더라고요.' },
+          { key: '4', text: '내일 시험이 아주 어려울 뻔할 거예요.' },
+        ],
+        correctKey: '4',
+        explanationVn:
+          'Câu (4) sai vì -(으)ㄹ 뻔하다 chỉ dùng cho việc suýt xảy ra trong QUÁ KHỨ (-(으)ㄹ 뻔했다), không dùng ở thì tương lai -(으)ㄹ 거예요.',
+        formulaTip: '-(으)ㄹ 뻔하다 chỉ chia quá khứ (뻔했다).',
+        fullTranslation: 'Câu 4 sai thì vì dùng -(으)ㄹ 뻔하다 với thì tương lai.',
+      },
+    ],
+  },
+
+  // ===================== EXTRA GRAMMAR 4 (KH3-G14) =====================
+  {
+    id: 'kh3-gram-14',
+    unitNumber: 14,
+    code: 'KH3-G14',
+    titleKr: '간접화법·인용 표현 실전 완성',
+    titleVn: 'Đề chuyên sâu Ngữ pháp 4 · Lời nói gián tiếp (-다고 · -(으)라고 · -자고 · -냐고)',
+    estimatedMinutes: 15,
+    contextTitleKr: '교수님 공지 사항 전달 대화',
+    contextBlanks: [
+      {
+        slotId: 'g14-slot-a',
+        label: '㉠',
+        speaker: '서연',
+        beforeKr: '교수님께서 보고서를 내일 오후 6시까지 이메일로 제출하',
+        afterKr: ' 하셨어요.',
+        vn: 'Giáo sư dặn hãy nộp báo cáo qua email trước 6 giờ chiều mai.',
+      },
+      {
+        slotId: 'g14-slot-b',
+        label: '㉡',
+        speaker: '동현',
+        beforeKr: '아, 그리고 반장님이 수업 끝나고 다 같이 점심을 먹',
+        afterKr: ' 했어요.',
+        vn: 'À, với lại lớp trưởng rủ tan học mọi người cùng nhau đi ăn trưa đấy.',
+      },
+    ],
+    patterns: pickPatterns([8, 9]),
+    questions: [
+      {
+        id: 'g14-q1',
+        number: 1,
+        unitNumber: 14,
+        category: 'cross_pane_match',
+        slotId: 'g14-slot-a',
+        promptKr: '명령/요청을 간접 인용하는 [ ㉠ ]에 알맞은 어미를 놓으세요.',
+        options: [
+          { key: 'a', text: '라고' },
+          { key: 'b', text: '자고' },
+          { key: 'c', text: '냐고' },
+          { key: 'd', text: '다고' },
+        ],
+        correctKey: 'a',
+        explanationVn:
+          'Tường thuật lại câu mệnh lệnh/yêu cầu ("Hãy nộp...") -> dùng -(으)라고 하다 (제출하 + 라고).',
+        formulaTip: 'Mệnh lệnh gián tiếp: V-(으)라고 하다 (riêng 주다 -> 달라고/주라고).',
+        fullTranslation: 'Giáo sư bảo hãy nộp báo cáo qua email trước 6 giờ chiều mai.',
+      },
+      {
+        id: 'g14-q2',
+        number: 2,
+        unitNumber: 14,
+        category: 'cross_pane_match',
+        slotId: 'g14-slot-b',
+        promptKr: '제안/청유를 간접 인용하는 [ ㉡ ]에 알맞은 어미를 놓으세요.',
+        options: [
+          { key: 'a', text: '라고' },
+          { key: 'b', text: '자고' },
+          { key: 'c', text: '냐고' },
+          { key: 'd', text: '다고' },
+        ],
+        correctKey: 'b',
+        explanationVn:
+          'Tường thuật lại lời rủ rê/đề nghị ("Cùng ăn trưa nhé") -> dùng -자고 하다 (먹자고 했어요).',
+        formulaTip: 'Rủ rê gián tiếp: V-자고 하다 (không phân biệt có/không patchim).',
+        fullTranslation: 'Lớp trưởng rủ sau khi tan học cùng nhau ăn trưa.',
+      },
+      {
+        id: 'g14-q3',
+        number: 3,
+        unitNumber: 14,
+        category: 'combine',
+        promptKr: '직접 화법을 간접 화법으로 바르게 바꾼 것은? 친구: "주말에 시간이 있어요?"',
+        options: [
+          { key: '1', text: '친구가 저에게 주말에 시간이 있냐고 물었어요.' },
+          { key: '2', text: '친구가 저에게 주말에 시간이 있자고 물었어요.' },
+          { key: '3', text: '친구가 저에게 주말에 시간이 있으라고 물었어요.' },
+          { key: '4', text: '친구가 저에게 주말에 시간이 있다고 물었어요.' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Tường thuật lại câu hỏi ("Cuối tuần có rảnh không?") -> dùng -(으)냐고 묻다/하다 -> 있냐고 물었어요.',
+        formulaTip: 'Câu hỏi gián tiếp: V/A-(으)냐고 하다/묻다.',
+        fullTranslation: 'Bạn tôi hỏi tôi cuối tuần có thời gian không.',
+      },
+      {
+        id: 'g14-q4',
+        number: 4,
+        unitNumber: 14,
+        category: 'context',
+        promptKr: '빈칸에 알맞은 것을 고르세요: "의사 선생님이 매일 아침 약을 꼭 (    ) 하셨어요."',
+        options: [
+          { key: '1', text: '먹으라고' },
+          { key: '2', text: '먹자고' },
+          { key: '3', text: '먹냐고' },
+          { key: '4', text: '먹는다고' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Lời dặn dò/chỉ định của bác sĩ ("Hãy nhớ uống thuốc mỗi sáng") -> câu mệnh lệnh gián tiếp 먹으라고.',
+        formulaTip: 'Động từ có patchim (먹다) + -으라고 -> 먹으라고.',
+        fullTranslation: 'Bác sĩ dặn mỗi sáng nhất định phải uống thuốc.',
+      },
+    ],
+  },
+
+  // ===================== EXTRA GRAMMAR 5 (KH3-G15) =====================
+  {
+    id: 'kh3-gram-15',
+    unitNumber: 15,
+    code: 'KH3-G15',
+    titleKr: '조건·목적·습관·당연성 종합 문법',
+    titleVn: 'Đề chuyên sâu Ngữ pháp 5 · Điều kiện & Thói quen (-(으)려면 · -기 마련이다 · -곤 하다)',
+    estimatedMinutes: 15,
+    contextTitleKr: '토픽 II 고득점 비결 상담',
+    contextBlanks: [
+      {
+        slotId: 'g15-slot-a',
+        label: '㉠',
+        speaker: '선배',
+        beforeKr: '토픽 II에서 높은 등급을 받',
+        afterKr: ' 매일 신문 기사를 읽고 요약하는 연습을 해야 해요.',
+        vn: 'Nếu muốn đạt cấp cao ở TOPIK II thì mỗi ngày em phải luyện đọc báo và tóm tắt.',
+      },
+      {
+        slotId: 'g15-slot-b',
+        label: '㉡',
+        speaker: '후배',
+        beforeKr: '맞아요, 저도 예전에는 주말마다 도서관에서 모의고사를 풀',
+        afterKr: '',
+        vn: 'Đúng rồi, trước đây cứ mỗi cuối tuần em cũng hay giải đề thi thử ở thư viện.',
+      },
+    ],
+    patterns: pickPatterns([4, 9, 10]),
+    questions: [
+      {
+        id: 'g15-q1',
+        number: 1,
+        unitNumber: 15,
+        category: 'cross_pane_match',
+        slotId: 'g15-slot-a',
+        promptKr: '의도와 조건을 동시에 나타내는 [ ㉠ ]에 알맞은 어미를 놓으세요.',
+        options: [
+          { key: 'a', text: '으려면' },
+          { key: 'b', text: '곤 했어요.' },
+          { key: 'c', text: '기 마련이에요.' },
+          { key: 'd', text: '느라고' },
+        ],
+        correctKey: 'a',
+        explanationVn:
+          'Diễn tả "Nếu có ý định / muốn làm gì thì phải..." -> -(으)려면 (받 + 으려면).',
+        formulaTip: 'V-(으)려면 = -(으)려고 하면 (vế sau thường đi với -아야/어야 하다, -(으)면 좋다).',
+        fullTranslation: 'Nếu muốn đạt cấp cao TOPIK II thì phải luyện đọc và tóm tắt báo hằng ngày.',
+      },
+      {
+        id: 'g15-q2',
+        number: 2,
+        unitNumber: 15,
+        category: 'cross_pane_match',
+        slotId: 'g15-slot-b',
+        promptKr: '반복되던 습관을 회상하는 [ ㉡ ]에 알맞은 표현을 놓으세요.',
+        options: [
+          { key: 'a', text: '으려면' },
+          { key: 'b', text: '곤 했어요.' },
+          { key: 'c', text: '기 마련이에요.' },
+          { key: 'd', text: '느라고' },
+        ],
+        correctKey: 'b',
+        explanationVn:
+          'Diễn tả thói quen lặp đi lặp lại trong quá khứ (mỗi cuối tuần thường hay giải đề...) -> -곤 했어요.',
+        formulaTip: 'V-곤 하다 / -곤 했다: thói quen lặp lại thường xuyên (không dùng cho việc chỉ xảy ra 1 lần).',
+        fullTranslation: 'Trước đây cứ mỗi cuối tuần tôi thường giải đề thi thử ở thư viện.',
+      },
+      {
+        id: 'g15-q3',
+        number: 3,
+        unitNumber: 15,
+        category: 'context',
+        promptKr:
+          '빈칸에 알맞은 표현을 고르세요: "누구나 처음 해 보는 일에서는 실수를 하(    )."',
+        options: [
+          { key: '1', text: '기 마련이다' },
+          { key: '2', text: '곤 하려면' },
+          { key: '3', text: '을 뻔했다' },
+          { key: '4', text: '느라고 한다' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Diễn tả quy luật tự nhiên/điều đương nhiên ("Ai làm việc lần đầu cũng đương nhiên mắc lỗi") -> -기 마련이다.',
+        formulaTip: 'V/A-기 마련이다: diễn tả điều tất yếu theo quy luật tự nhiên.',
+        fullTranslation: 'Bất kỳ ai khi làm việc lần đầu tiên cũng đương nhiên sẽ mắc lỗi.',
+      },
+      {
+        id: 'g15-q4',
+        number: 4,
+        unitNumber: 15,
+        category: 'combine',
+        promptKr:
+          '두 문장을 ‘-(으)ㄹ 뿐만 아니라’로 바르게 연결한 것은? "이 앱은 무료이다. + 광고도 없다."',
+        options: [
+          { key: '1', text: '이 앱은 무료일 뿐만 아니라 광고도 없다.' },
+          { key: '2', text: '이 앱은 무료할 뿐만 아니라 광고도 없다.' },
+          { key: '3', text: '이 앱은 무료인 뿐만 아니라 광고도 없다.' },
+          { key: '4', text: '이 앱은 무료기 뿐만 아니라 광고도 없다.' },
+        ],
+        correctKey: '1',
+        explanationVn:
+          'Danh từ 무료 + 이다 -> 무료일 뿐만 아니라 (không những miễn phí mà còn không có quảng cáo) -> (1).',
+        formulaTip: 'N + -(일) 뿐만 아니라 / V·A-(으)ㄹ 뿐만 아니라 (không những... mà còn...).',
+        fullTranslation: 'Ứng dụng này không những miễn phí mà còn không có quảng cáo.',
+      },
+    ],
+  },
+];
