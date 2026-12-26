@@ -22,16 +22,20 @@ import {
   Mic,
   NotebookPen,
   Play,
-  RotateCcw,
   Sparkles,
   Target,
   XCircle,
 } from 'lucide-react';
 import { launchConfetti } from '../engines/confetti';
 import { buildFourLayerExplanation } from '../engines/explanationEnricher';
+import {
+  getParagraphTranslationData,
+  getSentenceTranslationVn,
+} from '../engines/koreanLinguisticEngine';
 import type {
   ExamTheme,
   HighlightSpan,
+  MistakeQuestionRecord,
   TranscriptLine,
   UnitPack,
   UnitProgress,
@@ -41,6 +45,14 @@ import type {
 } from '../types';
 import { DetailedExplanationBox } from './DetailedExplanationBox';
 import { HighlightableText } from './HighlightableText';
+import {
+  LinguisticLensSentence,
+  ParagraphTranslationBox,
+  PostSubmitSuperBar,
+  SentenceSyncRow,
+  SmartClozeDictationTranscript,
+  type PostSubmitTranslationMode,
+} from './PostSubmitLinguisticView';
 import {
   FlowChartRenderer,
   InlineNumberedInputRenderer,
@@ -54,6 +66,7 @@ import {
 } from './ListeningPlayer';
 import { RealExamShell } from './RealExamShell';
 import { ResizableSplitPane } from './ResizableSplitPane';
+import { UnitMasteryLoopPanel } from './UnitMasteryLoopPanel';
 import { VocabEndQuiz } from './VocabEndQuiz';
 
 interface ExamRoomProps {
@@ -92,6 +105,11 @@ interface ExamRoomProps {
   ) => void;
   onStopSpeech: () => void;
   speakingId: string | null;
+  vocabMasteredScore?: number;
+  onMarkVocabMastered?: (scorePercent: number) => void;
+  onRecordMistakes?: (
+    items: Omit<MistakeQuestionRecord, 'wrongCount' | 'lastWrongAt'>[],
+  ) => void;
   onExit: () => void;
 }
 
@@ -294,6 +312,9 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   onSpeakSequence,
   onStopSpeech,
   speakingId,
+  vocabMasteredScore = 0,
+  onMarkVocabMastered,
+  onRecordMistakes,
   onExit,
 }) => {
   const [answers, setAnswers] = useState<Record<string, string>>(
@@ -309,7 +330,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     progress?.scratchpadNote ?? '',
   );
   const [hideHighlights, setHideHighlights] = useState(false);
-  const [fontSizePx, setFontSizePx] = useState<number>(15);
+  const [fontSizePx, setFontSizePx] = useState<number>(15.5);
   const [fontStyle, setFontStyle] = useState<'sans' | 'serif'>('sans');
   const [activeQuestionIdx, setActiveQuestionIdx] = useState<number>(0);
   const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
@@ -333,6 +354,14 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   const [revealedClozeIds, setRevealedClozeIds] = useState<string[]>([]);
   const [vocabQuizOpen, setVocabQuizOpen] = useState(false);
 
+  // v6.0 Post-Submit Superpowers State (Default ON = 'paragraph' upon submit!)
+  const [translationMode, setTranslationMode] =
+    useState<PostSubmitTranslationMode>('paragraph');
+  const [grammarXRayOn, setGrammarXRayOn] = useState(false);
+  const [slashChunkOn, setSlashChunkOn] = useState(false);
+  const [pronunciationOn, setPronunciationOn] = useState(false);
+  const [dictationOn, setDictationOn] = useState(false);
+
   const totalCountdownSec = unit.isMockExam ? unit.estimatedMinutes * 60 : 0;
   const [elapsedSec, setElapsedSec] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -353,6 +382,17 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     const t = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => window.clearInterval(t);
   }, [submitted]);
+
+  const isQuestionCorrect = (q: UnitQuestion, ans?: string) => {
+    if (!ans) return false;
+    if (q.type === 'inline_input' || q.type === 'flow_chart') {
+      const normalized = ans.trim().toLowerCase();
+      return [q.correctKey, ...(q.acceptedAnswers ?? [])]
+        .map((s) => s.trim().toLowerCase())
+        .includes(normalized);
+    }
+    return ans === q.correctKey;
+  };
 
   const persistProgress = (
     nextAnswers: Record<string, string>,
@@ -488,17 +528,43 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   const handleSubmit = () => {
     const total = unit.questions.length;
     const correctIds = unit.questions
-      .filter((q) => answers[q.id] === q.correctKey)
+      .filter((q) => isQuestionCorrect(q, answers[q.id]))
       .map((q) => q.id);
     const scorePercent = Math.round((correctIds.length / Math.max(total, 1)) * 100);
 
     setSubmitted(true);
+    setTranslationMode('paragraph');
     setSelectedSlotId(null);
     if (unit.skill === 'listening') {
       setListeningLeftTab('transcript');
     }
     if (scorePercent >= 80) {
       launchConfetti();
+    }
+
+    // Record wrong questions into Smart Mistake Bank
+    const wrongRecords = unit.questions
+      .filter(
+        (q) =>
+          !isQuestionCorrect(q, answers[q.id]) &&
+          Array.isArray(q.options) &&
+          q.options.length >= 2,
+      )
+      .map((q) => ({
+        key: `${unit.id}::${q.id}`,
+        sourceId: unit.id,
+        sourceTitle: unit.codeOverride
+          ? `${unit.codeOverride} · ${unit.titleKr}`
+          : `${unit.unitNumber}과 · ${unit.titleKr}`,
+        skill: unit.skill,
+        promptKr: q.promptKr,
+        promptVn: q.promptVn,
+        options: q.options,
+        correctKey: q.correctKey,
+        explanationVn: q.explanationVn,
+      }));
+    if (wrongRecords.length > 0) {
+      onRecordMistakes?.(wrongRecords);
     }
 
     onSaveProgress(unit.id, (prev) => ({
@@ -529,7 +595,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
 
   const handleRetryWrong = () => {
     const correctIds = unit.questions
-      .filter((q) => answers[q.id] === q.correctKey)
+      .filter((q) => isQuestionCorrect(q, answers[q.id]))
       .map((q) => q.id);
     const preserved: Record<string, string> = {};
     correctIds.forEach((id) => {
@@ -585,8 +651,8 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     }, 80);
   };
 
-  const correctCount = unit.questions.filter(
-    (q) => answers[q.id] === q.correctKey,
+  const correctCount = unit.questions.filter((q) =>
+    isQuestionCorrect(q, answers[q.id]),
   ).length;
   const wrongCount = unit.questions.length - correctCount;
 
@@ -598,17 +664,6 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     totalCountdownSec > 0
       ? Math.max(0, totalCountdownSec - elapsedSec)
       : elapsedSec;
-
-  const isQuestionCorrect = (q: UnitQuestion, ans?: string) => {
-    if (!ans) return false;
-    if (q.type === 'inline_input' || q.type === 'flow_chart') {
-      const normalized = ans.trim().toLowerCase();
-      return [q.correctKey, ...(q.acceptedAnswers ?? [])]
-        .map((s) => s.trim().toLowerCase())
-        .includes(normalized);
-    }
-    return ans === q.correctKey;
-  };
 
   const scrollToQuestion = (idx: number) => {
     const safeIdx = Math.max(0, Math.min(unit.questions.length - 1, idx));
@@ -641,19 +696,36 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     );
   };
 
+  const lensActive =
+    submitted && (grammarXRayOn || slashChunkOn || pronunciationOn);
+
   const leftPaneNode =
     unit.skill === 'reading' && unit.paragraphs ? (
       <div
         className="space-y-4"
         style={{
           fontSize: `${fontSizePx}px`,
-          lineHeight: 1.78,
+          lineHeight: 1.82,
           fontFamily:
             fontStyle === 'serif'
               ? "'Noto Serif KR', Georgia, serif"
               : undefined,
         }}
       >
+        {submitted && (
+          <PostSubmitSuperBar
+            skill="reading"
+            translationMode={translationMode}
+            onChangeTranslationMode={setTranslationMode}
+            grammarXRayOn={grammarXRayOn}
+            onToggleGrammarXRay={() => setGrammarXRayOn((v) => !v)}
+            slashChunkOn={slashChunkOn}
+            onToggleSlashChunk={() => setSlashChunkOn((v) => !v)}
+            pronunciationOn={pronunciationOn}
+            onTogglePronunciation={() => setPronunciationOn((v) => !v)}
+          />
+        )}
+
         <h2 className="kr-text text-[15px] font-extrabold tracking-tight uppercase">
           {unit.titleKr}
         </h2>
@@ -669,6 +741,10 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           const isLocked = slotQ ? lockedCorrectIds.includes(slotQ.id) : false;
           const isWrong =
             Boolean(slotQ) && submitted && placedKey !== slotQ?.correctKey;
+
+          const paraTrans = submitted
+            ? getParagraphTranslationData(unit.id, para, unit.questions)
+            : null;
 
           return (
             <div key={para.id} className="space-y-2">
@@ -689,34 +765,133 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                 />
               )}
 
-              <p className="kr-text text-[16px] leading-[1.95] sm:text-[17px]">
-                {para.sentences.map((sent) => {
-                  const key = `${unit.id}::${sent.id}`;
-                  return (
-                    <HighlightableText
-                      key={sent.id}
-                      sentenceId={sent.id}
-                      text={sent.text}
-                      spans={highlightsMap[key] ?? []}
-                      hideHighlights={hideHighlights}
-                      isSpotlight={spotlightSentenceId === sent.id}
-                      onChangeSpans={(updater) =>
-                        onUpdateSentenceHighlights(unit.id, sent.id, updater)
-                      }
-                      onSaveSrs={handleSaveSrsWithToast}
-                      sentenceRef={(el) => {
-                        sentenceRefs.current[sent.id] = el;
-                      }}
-                    />
-                  );
-                })}
-              </p>
+              {submitted && translationMode === 'sentence' ? (
+                <div className="space-y-2.5">
+                  {para.sentences.map((sent) => {
+                    const key = `${unit.id}::${sent.id}`;
+                    const vnLine = getSentenceTranslationVn(unit.id, sent);
+                    return (
+                      <SentenceSyncRow
+                        key={sent.id}
+                        sentence={sent}
+                        vnText={vnLine}
+                        isSpotlight={spotlightSentenceId === sent.id}
+                        onSpeak={() => onSpeakText(sent.text, 0.92, sent.id)}
+                        onSaveSrs={() =>
+                          handleSaveSrsWithToast(
+                            sent.text,
+                            sent.text,
+                            vnLine || undefined,
+                          )
+                        }
+                        sentenceRef={(el) => {
+                          sentenceRefs.current[sent.id] = el;
+                        }}
+                        childrenKr={
+                          lensActive ? (
+                            <LinguisticLensSentence
+                              sentence={sent}
+                              unitGrammarXRay={unit.grammarXRay}
+                              unitPronunciationTips={unit.pronunciationTips}
+                              grammarXRayOn={grammarXRayOn}
+                              slashChunkOn={slashChunkOn}
+                              pronunciationOn={pronunciationOn}
+                              isSpotlight={false}
+                              onSaveSrs={handleSaveSrsWithToast}
+                            />
+                          ) : (
+                            <HighlightableText
+                              sentenceId={sent.id}
+                              text={sent.text}
+                              spans={highlightsMap[key] ?? []}
+                              hideHighlights={hideHighlights}
+                              isSpotlight={false}
+                              onChangeSpans={(updater) =>
+                                onUpdateSentenceHighlights(unit.id, sent.id, updater)
+                              }
+                              onSaveSrs={handleSaveSrsWithToast}
+                            />
+                          )
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  <p className="kr-text leading-[1.9]">
+                    {para.sentences.map((sent) => {
+                      const key = `${unit.id}::${sent.id}`;
+                      return lensActive ? (
+                        <LinguisticLensSentence
+                          key={sent.id}
+                          sentence={sent}
+                          unitGrammarXRay={unit.grammarXRay}
+                          unitPronunciationTips={unit.pronunciationTips}
+                          grammarXRayOn={grammarXRayOn}
+                          slashChunkOn={slashChunkOn}
+                          pronunciationOn={pronunciationOn}
+                          isSpotlight={spotlightSentenceId === sent.id}
+                          onSaveSrs={handleSaveSrsWithToast}
+                          sentenceRef={(el) => {
+                            sentenceRefs.current[sent.id] = el;
+                          }}
+                        />
+                      ) : (
+                        <HighlightableText
+                          key={sent.id}
+                          sentenceId={sent.id}
+                          text={sent.text}
+                          spans={highlightsMap[key] ?? []}
+                          hideHighlights={hideHighlights}
+                          isSpotlight={spotlightSentenceId === sent.id}
+                          onChangeSpans={(updater) =>
+                            onUpdateSentenceHighlights(unit.id, sent.id, updater)
+                          }
+                          onSaveSrs={handleSaveSrsWithToast}
+                          sentenceRef={(el) => {
+                            sentenceRefs.current[sent.id] = el;
+                          }}
+                        />
+                      );
+                    })}
+                  </p>
+
+                  {submitted &&
+                    translationMode === 'paragraph' &&
+                    paraTrans && (
+                      <ParagraphTranslationBox
+                        fullVn={paraTrans.fullVn}
+                        evidencePhrasesVn={paraTrans.evidenceSentencesVn}
+                      />
+                    )}
+                </>
+              )}
             </div>
           );
         })}
       </div>
     ) : (
       <div className="space-y-5">
+        {submitted && (
+          <PostSubmitSuperBar
+            skill="listening"
+            translationMode={translationMode}
+            onChangeTranslationMode={setTranslationMode}
+            grammarXRayOn={grammarXRayOn}
+            onToggleGrammarXRay={() => setGrammarXRayOn((v) => !v)}
+            slashChunkOn={slashChunkOn}
+            onToggleSlashChunk={() => setSlashChunkOn((v) => !v)}
+            pronunciationOn={pronunciationOn}
+            onTogglePronunciation={() => setPronunciationOn((v) => !v)}
+            dictationOn={dictationOn}
+            onToggleDictation={() => {
+              setListeningLeftTab('transcript');
+              setDictationOn((v) => !v);
+            }}
+          />
+        )}
+
         <div
           className="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
           style={{ borderColor: 'var(--exam-border)' }}
@@ -736,7 +911,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               }`}
             >
               <NotebookPen className="h-3.5 w-3.5" />
-              Phiếu Ghi chú & Sơ đồ nghe
+              Phiếu Ghi chú &amp; Sơ đồ nghe
             </button>
             <button
               id="listening-tab-transcript"
@@ -776,6 +951,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                 id="btn-toggle-shadowing-cloze"
                 type="button"
                 onClick={() => {
+                  setDictationOn(false);
                   setShadowingCloze((v) => !v);
                   setRevealedClozeIds([]);
                 }}
@@ -869,6 +1045,18 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               />
             </div>
           </div>
+        ) : submitted && dictationOn ? (
+          <SmartClozeDictationTranscript
+            transcript={unit.transcript ?? []}
+            showVnTranslation={showVnTranslation}
+            onReplayLine={(line) =>
+              jumpToListeningEvidence({
+                startSec: line.startSec,
+                endSec: line.endSec,
+                transcriptId: line.id,
+              })
+            }
+          />
         ) : (
           <div className="space-y-3">
             <p className="text-xs" style={{ color: 'var(--exam-muted)' }}>
@@ -944,17 +1132,34 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                     </p>
                   ) : (
                     <p className="kr-text text-sm leading-7 font-medium">
-                      <HighlightableText
-                        sentenceId={line.id}
-                        text={line.kr}
-                        spans={highlightsMap[key] ?? []}
-                        hideHighlights={hideHighlights}
-                        isSpotlight={isActive}
-                        onChangeSpans={(updater) =>
-                          onUpdateSentenceHighlights(unit.id, line.id, updater)
-                        }
-                        onSaveSrs={handleSaveSrsWithToast}
-                      />
+                      {lensActive ? (
+                        <LinguisticLensSentence
+                          sentence={{
+                            id: line.id,
+                            text: line.kr,
+                            chunksKr: line.chunksKr,
+                          }}
+                          unitGrammarXRay={unit.grammarXRay}
+                          unitPronunciationTips={unit.pronunciationTips}
+                          grammarXRayOn={grammarXRayOn}
+                          slashChunkOn={slashChunkOn}
+                          pronunciationOn={pronunciationOn}
+                          isSpotlight={isActive}
+                          onSaveSrs={handleSaveSrsWithToast}
+                        />
+                      ) : (
+                        <HighlightableText
+                          sentenceId={line.id}
+                          text={line.kr}
+                          spans={highlightsMap[key] ?? []}
+                          hideHighlights={hideHighlights}
+                          isSpotlight={isActive}
+                          onChangeSpans={(updater) =>
+                            onUpdateSentenceHighlights(unit.id, line.id, updater)
+                          }
+                          onSaveSrs={handleSaveSrsWithToast}
+                        />
+                      )}
                     </p>
                   )}
 
@@ -977,46 +1182,20 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   const rightPaneNode = (
     <div className="space-y-5">
       {submitted && (
-        <div
-          className="space-y-3 rounded-2xl border border-indigo-200 p-4"
-          style={{ backgroundColor: 'var(--exam-surface)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-[11px] font-bold tracking-wider text-[#4F46E5] uppercase">
-                Kết quả bài làm
-              </div>
-              <div className="mt-0.5 text-2xl font-extrabold">
-                {correctCount} / {unit.questions.length} câu đúng (
-                {Math.round(
-                  (correctCount / Math.max(unit.questions.length, 1)) * 100,
-                )}
-                %)
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {wrongCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleRetryWrong}
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Làm lại {wrongCount} câu sai
-                </button>
-              )}
-              <button
-                id="btn-open-vocab-quiz"
-                type="button"
-                onClick={() => setVocabQuizOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#4338CA]"
-              >
-                <Target className="h-3.5 w-3.5" />
-                🎯 Làm Quiz Từ vựng Chốt bài
-              </button>
-            </div>
-          </div>
-        </div>
+        <UnitMasteryLoopPanel
+          unitNumber={unit.unitNumber}
+          customVocabList={unit.vocabList}
+          correctCount={correctCount}
+          totalQuestions={unit.questions.length}
+          wrongCount={wrongCount}
+          masteredScore={vocabMasteredScore}
+          onRetryWrong={handleRetryWrong}
+          onSaveVocabToSrs={(item) =>
+            handleSaveSrsWithToast(item.kr, item.exampleKr, item.vn)
+          }
+          onSpeakText={onSpeakText}
+          onLaunchVocabQuiz={() => setVocabQuizOpen(true)}
+        />
       )}
 
       {/* Cross-Pane Option Bank with Universal Highlighting */}
@@ -1416,9 +1595,10 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
         <button
           type="button"
           onClick={() => setVocabQuizOpen(true)}
-          className="rounded-full bg-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:bg-[#4338CA]"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:bg-[#4338CA]"
         >
-          🎯 Làm Quiz Từ vựng →
+          <Target className="h-3.5 w-3.5" />
+          <span>Làm Quiz Từ vựng →</span>
         </button>
       </div>
     </div>
@@ -1437,21 +1617,25 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
         badgeTop="K-PEAK"
         badgeBottom="경희 3"
         headerTitle={
-          unit.isMockExam
-            ? `[KYUNGHEE 3] ${unit.titleKr}`
-            : `[KYUNGHEE 3] ${unit.unitNumber <= 10 ? `${unit.unitNumber}과` : `Extra ${unit.unitNumber - 10}`} · ${unit.titleKr}`
+          unit.codeOverride
+            ? `[${unit.isTopikSim ? 'TOPIK II' : 'KYUNGHEE 3+'}] ${unit.codeOverride} · ${unit.titleKr}`
+            : unit.isMockExam
+              ? `[KYUNGHEE 3] ${unit.titleKr}`
+              : `[KYUNGHEE 3] ${unit.unitNumber <= 10 ? `${unit.unitNumber}과` : `Extra ${unit.unitNumber - 10}`} · ${unit.titleKr}`
         }
         remainingSec={displaySec}
         isCountdown={totalCountdownSec > 0}
         partLabel={
-          unit.skill === 'reading'
-            ? `PASSAGE ${unit.unitNumber || 1}`
-            : `LISTENING ${unit.unitNumber || 1}`
+          unit.codeOverride
+            ? `${unit.codeOverride} · ${unit.skill === 'reading' ? '읽기' : '듣기'}`
+            : unit.skill === 'reading'
+              ? `PASSAGE ${unit.unitNumber || 1} · ${unit.unitNumber ? `${unit.unitNumber}과 읽기` : '종합'}`
+              : `LISTENING ${unit.unitNumber || 1} · ${unit.unitNumber ? `${unit.unitNumber}과 듣기` : '종합'}`
         }
         bannerInstruction={
           unit.skill === 'reading'
-            ? `Read the text and answer questions ${firstQNum}–${lastQNum} · ${unit.titleVn}`
-            : `Listen carefully and answer questions ${firstQNum}–${lastQNum} · ${unit.titleVn}`
+            ? `Câu ${firstQNum}–${lastQNum} · ${unit.titleVn}`
+            : `Câu ${firstQNum}–${lastQNum} · ${unit.titleVn}`
         }
         examTheme={examTheme}
         onChangeTheme={onChangeTheme}
@@ -1505,7 +1689,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           left={leftPaneNode}
           right={rightPaneNode}
           defaultLeftPercent={50}
-          heightOffsetPx={unit.skill === 'listening' ? 242 : 176}
+          heightOffsetPx={unit.skill === 'listening' ? 222 : 148}
         />
 
         <DragOverlay>
@@ -1523,6 +1707,8 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           open={vocabQuizOpen}
           unitNumber={unit.unitNumber}
           unitTitle={unit.titleKr}
+          customVocabList={unit.vocabList}
+          onMastered={onMarkVocabMastered}
           onClose={() => setVocabQuizOpen(false)}
           onAutoAddWrongToSrs={(item: UnitVocabItem) =>
             onSaveSrs(item.kr, item.exampleKr, item.vn)

@@ -1003,7 +1003,7 @@ export const READING_UNITS: UnitPack[] = [
         id: 'rm-q12',
         number: 12,
         type: 'mcq',
-        promptKr: '문맥상 ms5의 "-기 마련입니다"가 나타내는 의미로 가장 알맞은 것은?',
+        promptKr: '문맥상 2문단의 "-기 마련입니다"가 나타내는 의미로 가장 알맞은 것은?',
         options: [
           { key: '1', text: '불확실한 추측' },
           { key: '2', text: '당연하고 자연스러운 결과' },
@@ -1031,7 +1031,7 @@ export const READING_UNITS: UnitPack[] = [
         id: 'rm-q14',
         number: 14,
         type: 'mcq',
-        promptKr: 'ms2에서 다양한 배경의 사람들과 일할 때 필수적인 태도는 무엇입니까?',
+        promptKr: '1문단에서 다양한 배경의 사람들과 일할 때 필수적인 태도는 무엇입니까?',
         options: [
           { key: '1', text: '자신의 의견만 끝까지 관철한다.' },
           { key: '2', text: '상대의 관점을 존중하고 경청한다.' },

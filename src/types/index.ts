@@ -1,6 +1,24 @@
+export interface GrammarXRayItem {
+  surface: string; // exact substring in sentence/paragraph
+  pattern: string; // e.g. "-(으)ㄴ/는 편이다"
+  meaningVn: string;
+  conjugation: string;
+  confuseNote?: string;
+}
+
+export interface PronunciationTip {
+  word: string; // e.g. "심리학"
+  phonetic: string; // e.g. "[심니학]"
+  ruleVn?: string; // e.g. "Biến âm mũi hóa ㅁ + ㄹ -> ㅁ + ㄴ"
+}
+
 export interface UnitParagraphSentence {
   id: string;
   text: string;
+  vn?: string;
+  chunksKr?: string; // e.g. "우리는 처음 만나는 사람을 볼 때 / 불과 3~5초 사이에 / 첫인상을 결정한다고 합니다."
+  grammarXRay?: GrammarXRayItem[];
+  pronunciationTips?: PronunciationTip[];
 }
 
 export interface UnitParagraph {
@@ -10,6 +28,8 @@ export interface UnitParagraph {
     label: string;
   };
   sentences: UnitParagraphSentence[];
+  paragraphTranslationVn?: string;
+  evidencePhrasesVn?: string[]; // phrases bolded inside paragraphTranslationVn
 }
 
 export interface ListeningNoteSlot {
@@ -26,6 +46,7 @@ export interface TranscriptLine {
   kr: string;
   vn: string;
   clozeKeyword?: string;
+  chunksKr?: string;
 }
 
 export interface UnitQuestionOption {
@@ -87,14 +108,18 @@ export interface UnitDiagram {
 
 export interface UnitPack {
   id: string;
+  codeOverride?: string; // e.g. "KH3-R01+", "TOPIK-R01"
   unitNumber: number; // 1..10, or 0 for comprehensive mock exam
   isMockExam?: boolean;
+  isBonusPlus?: boolean; // 1과+ .. 8과+ Bonus Extended Reading
+  isTopikSim?: boolean; // TOPIK II Intermediate Simulation
+  isFreeOverride?: boolean;
   titleKr: string;
   titleVn: string;
   skill: 'reading' | 'listening';
   level: string;
   estimatedMinutes: number;
-  unitRange?: string; // e.g. "1-5", "6-10", "mock"
+  unitRange?: string; // e.g. "1-5", "6-10", "bonus", "topik", "mock"
   questionTypes?: string[]; // optional explicit tags for sidebar filtering
   paragraphs?: UnitParagraph[];
   trackNumber?: number;
@@ -102,6 +127,9 @@ export interface UnitPack {
   noteSlots?: ListeningNoteSlot[];
   transcript?: TranscriptLine[];
   diagram?: UnitDiagram;
+  vocabList?: UnitVocabItem[];
+  grammarXRay?: GrammarXRayItem[];
+  pronunciationTips?: PronunciationTip[];
   questions: UnitQuestion[];
 }
 
@@ -195,13 +223,16 @@ export interface GrammarUnitPack {
   id: string;
   unitNumber: number; // 1..10 or 0 for MOCK-G3
   isMockExam?: boolean;
-  code: string; // KH3-G01..KH3-G10 or MOCK-G3
+  isConfusablePack?: boolean;
+  isFreeOverride?: boolean;
+  code: string; // KH3-G01..KH3-G10, KH3-GC01, or MOCK-G3
   titleKr: string;
   titleVn: string;
   estimatedMinutes: number;
   contextTitleKr: string;
   contextBlanks: GrammarContextBlank[];
   patterns: GrammarPattern[];
+  vocabList?: UnitVocabItem[];
   questions: GrammarQuestion[];
 }
 
@@ -209,10 +240,27 @@ export interface UnitVocabItem {
   id: string;
   unitNumber: number;
   kr: string;
+  phonetic?: string; // e.g. "[첫인상 -> 처딘상]" or "[심니학]"
   vn: string;
   pos: string;
   exampleKr: string;
   exampleVn: string;
+}
+
+export interface MistakeQuestionRecord {
+  key: string; // `${sourceId}::${questionId}`
+  sourceId: string;
+  sourceTitle: string;
+  skill: 'reading' | 'listening' | 'grammar';
+  wrongCount: number;
+  promptKr: string;
+  promptVn?: string;
+  dialogueA?: string;
+  options: { key: string; text: string }[];
+  correctKey: string;
+  explanationVn: string;
+  formulaTip?: string;
+  lastWrongAt: string;
 }
 
 export interface TrackItem {

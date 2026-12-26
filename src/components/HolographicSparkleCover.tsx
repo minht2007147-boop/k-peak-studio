@@ -5,13 +5,15 @@ import {
   useMotionValue,
   useSpring,
 } from 'framer-motion';
+import { Check } from 'lucide-react';
 
 export type CoverPaletteKey =
   | 'gold'
   | 'sapphire'
   | 'emerald'
   | 'violet'
-  | 'rose';
+  | 'rose'
+  | 'silverBlue';
 
 interface HolographicSparkleCoverProps {
   palette: CoverPaletteKey;
@@ -19,6 +21,7 @@ interface HolographicSparkleCoverProps {
   children: React.ReactNode;
   enableTilt?: boolean;
   alwaysSparkle?: boolean;
+  isMastered?: boolean;
 }
 
 const COVER_GRADIENTS: Record<
@@ -26,48 +29,53 @@ const COVER_GRADIENTS: Record<
   { bg: string; borderGlow: string; patternTint: string }
 > = {
   gold: {
-    bg: 'from-[#B45309] via-[#D97706] to-[#F59E0B]',
-    borderGlow: 'rgba(251, 191, 36, 0.92)',
-    patternTint: 'rgba(255, 251, 235, 0.14)',
+    bg: 'from-[#92400E] via-[#D97706] to-[#F59E0B]',
+    borderGlow: 'rgba(253, 224, 71, 0.98)',
+    patternTint: 'rgba(255, 251, 235, 0.16)',
   },
   sapphire: {
-    bg: 'from-[#3730A3] via-[#4F46E5] to-[#0284C7]',
-    borderGlow: 'rgba(99, 102, 241, 0.9)',
-    patternTint: 'rgba(224, 242, 254, 0.15)',
+    bg: 'from-[#1E1B4B] via-[#4F46E5] to-[#0284C7]',
+    borderGlow: 'rgba(165, 180, 252, 0.96)',
+    patternTint: 'rgba(224, 242, 254, 0.16)',
   },
   emerald: {
-    bg: 'from-[#047857] via-[#059669] to-[#0D9488]',
-    borderGlow: 'rgba(16, 185, 129, 0.9)',
-    patternTint: 'rgba(209, 250, 229, 0.14)',
+    bg: 'from-[#064E3B] via-[#059669] to-[#0D9488]',
+    borderGlow: 'rgba(110, 231, 183, 0.95)',
+    patternTint: 'rgba(209, 250, 229, 0.15)',
   },
   violet: {
-    bg: 'from-[#5B21B6] via-[#7C3AED] to-[#A855F7]',
-    borderGlow: 'rgba(168, 85, 247, 0.9)',
-    patternTint: 'rgba(243, 232, 255, 0.15)',
+    bg: 'from-[#3B0764] via-[#7C3AED] to-[#A855F7]',
+    borderGlow: 'rgba(216, 180, 254, 0.96)',
+    patternTint: 'rgba(243, 232, 255, 0.16)',
   },
   rose: {
-    bg: 'from-[#BE123C] via-[#E11D48] to-[#F43F5E]',
-    borderGlow: 'rgba(244, 63, 94, 0.9)',
-    patternTint: 'rgba(255, 228, 230, 0.15)',
+    bg: 'from-[#881337] via-[#E11D48] to-[#F43F5E]',
+    borderGlow: 'rgba(253, 164, 175, 0.96)',
+    patternTint: 'rgba(255, 228, 230, 0.16)',
+  },
+  silverBlue: {
+    bg: 'from-[#0F172A] via-[#1E40AF] to-[#0369A1]',
+    borderGlow: 'rgba(186, 230, 253, 0.98)',
+    patternTint: 'rgba(226, 232, 240, 0.18)',
   },
 };
 
 const SPARKLE_POSITIONS = [
-  { top: '14%', left: '16%', size: '11px', delay: '0s' },
-  { top: '26%', left: '78%', size: '13px', delay: '0.35s' },
-  { top: '66%', left: '22%', size: '9px', delay: '0.7s' },
-  { top: '74%', left: '84%', size: '12px', delay: '0.2s' },
-  { top: '44%', left: '54%', size: '10px', delay: '0.55s' },
-  { top: '18%', left: '46%', size: '8px', delay: '0.9s' },
-  { top: '82%', left: '48%', size: '9px', delay: '0.45s' },
+  { top: '13%', left: '14%', size: '12px', delay: '0s' },
+  { top: '22%', left: '80%', size: '14px', delay: '0.28s' },
+  { top: '64%', left: '20%', size: '10px', delay: '0.62s' },
+  { top: '72%', left: '85%', size: '13px', delay: '0.18s' },
+  { top: '42%', left: '52%', size: '11px', delay: '0.48s' },
+  { top: '16%', left: '46%', size: '9px', delay: '0.82s' },
+  { top: '80%', left: '49%', size: '10px', delay: '0.4s' },
+  { top: '48%', left: '88%', size: '9px', delay: '0.7s' },
 ];
 
 /**
- * 4-Layer High-Visibility Holographic Foil Sparkle Cover (60fps):
- * 1. 3D Micro-Tilt (±6deg) tracking pointer via MotionValue + Spring
- * 2. Prismatic Rainbow Foil Glare (conic + linear gradient, mix-blend-overlay, opacity 0.78 on hover)
- * 3. Diagonal Metallic Shimmer Sweep (skewX(-25deg)) triggered on hover enter
- * 4. 7 Twinkling 4-point CSS Sparkle Stars (✦) + Specular Glowing Border
+ * v6.0 High-Visibility 3-Layer Holographic Foil Sparkle Cover (60fps):
+ * 1. 3D Micro-Tilt (±6deg) + diagonal pearlescent rainbow foil (opacity: 0.85 on hover, mix-blend-color-dodge + overlay)
+ * 2. 2px Specular Glowing Border (Gold -> Indigo -> White) chasing cursor along card edge
+ * 3. 8 Twinkling 4-point CSS Sparkle Stars (✦) + optional Golden "✓ MASTERED" Seal
  */
 export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = ({
   palette,
@@ -75,6 +83,7 @@ export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = (
   children,
   enableTilt = true,
   alwaysSparkle = false,
+  isMastered = false,
 }) => {
   const [hovered, setHovered] = useState(false);
 
@@ -85,16 +94,16 @@ export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = (
   const pxX = useMotionValue(-300);
   const pxY = useMotionValue(-300);
 
-  const rotateX = useSpring(rawTiltX, { stiffness: 280, damping: 24 });
-  const rotateY = useSpring(rawTiltY, { stiffness: 280, damping: 24 });
-
-  // Layer 2: Prismatic Rainbow Foil Glare
-  const prismFoilBg = useMotionTemplate`radial-gradient(240px circle at ${mx}% ${my}%, rgba(255,255,255,0.68) 0%, rgba(254,243,199,0.42) 22%, rgba(186,230,253,0.36) 44%, rgba(249,168,212,0.32) 64%, transparent 82%), conic-gradient(from 135deg at ${mx}% ${my}%, rgba(255,255,255,0.22), rgba(253,230,138,0.28), rgba(147,197,253,0.28), rgba(244,114,182,0.28), rgba(255,255,255,0.22))`;
-
-  // Layer 4b: Specular Glowing Border tracking cursor
-  const specularBorder = useMotionTemplate`radial-gradient(210px circle at ${pxX}px ${pxY}px, ${COVER_GRADIENTS[palette].borderGlow}, transparent 70%)`;
+  const rotateX = useSpring(rawTiltX, { stiffness: 290, damping: 23 });
+  const rotateY = useSpring(rawTiltY, { stiffness: 290, damping: 23 });
 
   const themeStyle = COVER_GRADIENTS[palette] ?? COVER_GRADIENTS.sapphire;
+
+  // Layer 1: High-visibility Pearlescent Rainbow Foil Glare (0.85 opacity on hover)
+  const prismFoilBg = useMotionTemplate`radial-gradient(250px circle at ${mx}% ${my}%, rgba(255,255,255,0.78) 0%, rgba(254,240,138,0.52) 22%, rgba(165,243,252,0.44) 44%, rgba(249,168,212,0.40) 64%, transparent 84%), conic-gradient(from 130deg at ${mx}% ${my}%, rgba(255,255,255,0.32), rgba(253,224,71,0.38), rgba(129,140,248,0.38), rgba(244,114,182,0.38), rgba(255,255,255,0.32))`;
+
+  // Layer 2: 2px Specular Border (Brushed Gold -> Royal Indigo -> White)
+  const specularBorder = useMotionTemplate`radial-gradient(230px circle at ${pxX}px ${pxY}px, #FEF08A 0%, ${themeStyle.borderGlow} 38%, rgba(79,70,229,0.75) 65%, transparent 78%)`;
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -112,10 +121,6 @@ export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = (
     }
   };
 
-  const handleEnter = () => {
-    setHovered(true);
-  };
-
   const handleLeave = () => {
     setHovered(false);
     rawTiltX.set(0);
@@ -129,10 +134,10 @@ export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = (
   const isLit = hovered || alwaysSparkle;
 
   return (
-    <div style={{ perspective: '900px' }} className="relative h-full w-full">
+    <div style={{ perspective: '920px' }} className="relative h-full w-full">
       <motion.div
         onMouseMove={handleMove}
-        onMouseEnter={handleEnter}
+        onMouseEnter={() => setHovered(true)}
         onMouseLeave={handleLeave}
         style={
           enableTilt
@@ -147,37 +152,45 @@ export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = (
           isLit ? 'holo-active' : ''
         } ${className}`}
       >
-        {/* Subtle Korean Academic Geometric Lattice Background */}
+        {/* Subtle Korean Academic Lattice Texture */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
           style={{
-            backgroundImage: `radial-gradient(${themeStyle.patternTint} 1.2px, transparent 1.2px), linear-gradient(125deg, rgba(255,255,255,0.12) 0%, transparent 48%, rgba(0,0,0,0.14) 100%)`,
+            backgroundImage: `radial-gradient(${themeStyle.patternTint} 1.25px, transparent 1.25px), linear-gradient(125deg, rgba(255,255,255,0.14) 0%, transparent 48%, rgba(0,0,0,0.16) 100%)`,
             backgroundSize: '18px 18px, 100% 100%',
           }}
         />
 
-        {/* Layer 2: High-Visibility Prismatic Rainbow Foil Glare */}
+        {/* Layer 1a: High-Visibility Prismatic Rainbow Foil (opacity 0.85 on hover) */}
         <motion.div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 mix-blend-overlay transition-opacity duration-300"
+          className="pointer-events-none absolute inset-0 mix-blend-overlay transition-opacity duration-200"
           style={{
             background: prismFoilBg,
-            opacity: hovered ? 0.82 : alwaysSparkle ? 0.34 : 0.16,
+            opacity: hovered ? 0.86 : alwaysSparkle ? 0.42 : 0.18,
+          }}
+        />
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 mix-blend-color-dodge transition-opacity duration-200"
+          style={{
+            background: prismFoilBg,
+            opacity: hovered ? 0.36 : alwaysSparkle ? 0.15 : 0,
           }}
         />
 
-        {/* Layer 3: Diagonal Metallic Shimmer Sweep */}
+        {/* Layer 1b: Diagonal Metallic Shimmer Sweep */}
         <div
           aria-hidden="true"
           className="holo-shimmer-beam pointer-events-none absolute inset-y-0 left-0 w-1/2"
         />
 
-        {/* Layer 4a: 7 Twinkling 4-Point Sparkle Stars (✦) */}
+        {/* Layer 3: 8 Twinkling 4-Point Sparkle Stars (✦) */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 transition-opacity duration-300 ${
-            hovered ? 'opacity-100' : alwaysSparkle ? 'opacity-65' : 'opacity-25'
+          className={`pointer-events-none absolute inset-0 transition-opacity duration-200 ${
+            hovered ? 'opacity-100' : alwaysSparkle ? 'opacity-75' : 'opacity-30'
           }`}
         >
           {SPARKLE_POSITIONS.map((star, idx) => (
@@ -196,13 +209,13 @@ export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = (
           ))}
         </div>
 
-        {/* Layer 4b: Specular Cursor-Tracking Glowing Border */}
+        {/* Layer 2: 2px Specular Cursor-Tracking Glowing Border */}
         <motion.div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-[inherit] p-[1.5px] transition-opacity duration-200"
+          className="pointer-events-none absolute inset-0 rounded-[inherit] p-[2px] transition-opacity duration-150"
           style={{
             background: specularBorder,
-            opacity: hovered ? 1 : 0,
+            opacity: hovered ? 1 : alwaysSparkle ? 0.55 : 0,
             WebkitMask:
               'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
             WebkitMaskComposite: 'xor',
@@ -210,7 +223,18 @@ export const HolographicSparkleCover: React.FC<HolographicSparkleCoverProps> = (
           }}
         />
 
-        {/* Actual Cover Content */}
+        {/* Golden Metallic "✓ MASTERED" Seal when Vocab Quiz >= 80% */}
+        {isMastered && (
+          <div
+            data-testid="mastered-foil-seal"
+            className="pointer-events-none absolute right-2.5 bottom-2.5 z-20 inline-flex items-center gap-1 rounded-full border border-amber-200/90 bg-gradient-to-r from-[#FDE68A] via-[#F59E0B] to-[#D97706] px-2.5 py-0.5 font-mono text-[10px] font-black tracking-wider text-[#451A03] shadow-[0_4px_14px_rgba(245,158,11,0.55)]"
+          >
+            <Check className="h-3 w-3 stroke-[3]" />
+            <span>MASTERED</span>
+          </div>
+        )}
+
+        {/* Cover Content */}
         <div className="relative z-10 h-full w-full">{children}</div>
       </motion.div>
     </div>

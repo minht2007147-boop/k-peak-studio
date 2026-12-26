@@ -1,21 +1,14 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  ArrowRight,
-  Award,
-  BookOpen,
-  ClipboardCheck,
-  Crown,
-  Headphones,
-  Lock,
-  X,
-} from 'lucide-react';
 import { CommandPalette } from './components/CommandPalette';
 import { ExamRoom } from './components/ExamRoom';
 import { GrammarExamRoom } from './components/GrammarExamRoom';
 import { GrammarView } from './components/GrammarView';
+import { IrregularVerbDrillModal } from './components/IrregularVerbDrillModal';
 import { Navbar, type MainNavTab } from './components/Navbar';
+import { PocketSprintModal } from './components/PocketSprintModal';
 import { PricingPage } from './components/PricingPage';
+import { SmartMistakeExamModal } from './components/SmartMistakeExamModal';
 import { SpeakingExamRoom } from './components/SpeakingExamRoom';
 import { SrsProfileView } from './components/SrsProfileView';
 import { TrackLibraryView } from './components/TrackLibraryView';
@@ -30,7 +23,6 @@ import { SPEAKING_UNIT_PACKS } from './data/speakingUnits';
 import { useKPeakStore } from './hooks/useKPeakStore';
 import { useSpeech } from './hooks/useSpeech';
 import type {
-  ExamTheme,
   GrammarUnitPack,
   SpeakingUnitPack,
   UnitPack,
@@ -53,8 +45,10 @@ export function App() {
   const [activeSpeakingId, setActiveSpeakingId] = useState<string | null>(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [mockPickerOpen, setMockPickerOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [pocketSprintOpen, setPocketSprintOpen] = useState(false);
+  const [mistakeExamOpen, setMistakeExamOpen] = useState(false);
+  const [irregularDrillOpen, setIrregularDrillOpen] = useState(false);
 
   // VIP Checkout modal state
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -78,9 +72,8 @@ export function App() {
     ? SPEAKING_UNIT_PACKS.find((s) => s.id === activeSpeakingId)
     : undefined;
 
-  const mockReading = store.units.find((u) => u.isMockExam && u.skill === 'reading');
-  const mockListening = store.units.find((u) => u.isMockExam && u.skill === 'listening');
   const hasElite = store.vipStatus.tier === 'vip_elite';
+  const mistakeCount = Object.keys(store.mistakeBank).length;
 
   const navigateTab = (tab: MainNavTab) => {
     setActiveTab(tab);
@@ -106,25 +99,26 @@ export function App() {
 
   // Global Ctrl+K / Cmd+K shortcut
   useEffect(() => {
-    if (activeUnit || activeGrammarPack) return;
+    if (activeUnit || activeGrammarPack || activeSpeakingPack) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
       } else if (e.key === 'Escape') {
         setSearchOpen(false);
-        setMockPickerOpen(false);
         setCheckoutOpen(false);
+        setPocketSprintOpen(false);
+        setMistakeExamOpen(false);
+        setIrregularDrillOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeUnit, activeGrammarPack]);
+  }, [activeUnit, activeGrammarPack, activeSpeakingPack]);
 
-  const cycleTheme = () => {
-    const order: ExamTheme[] = ['paper', 'sepia', 'slate'];
-    const idx = order.indexOf(store.examTheme);
-    store.setExamTheme(order[(idx + 1) % order.length]);
+  // Smooth Ivory Light (#F7F8FC) <-> Obsidian Dark (#0B0E17) Toggle
+  const toggleLightDark = () => {
+    store.setExamTheme(store.examTheme === 'slate' ? 'paper' : 'slate');
   };
 
   const openUnit = (unit: UnitPack) => {
@@ -173,9 +167,11 @@ export function App() {
             contextSentence,
             note,
             unitId: activeUnit.id,
-            unitTitle: activeUnit.isMockExam
-              ? activeUnit.titleKr
-              : `${activeUnit.unitNumber}과 · ${activeUnit.titleKr}`,
+            unitTitle: activeUnit.codeOverride
+              ? `${activeUnit.codeOverride} · ${activeUnit.titleKr}`
+              : activeUnit.isMockExam
+                ? activeUnit.titleKr
+                : `${activeUnit.unitNumber}과 · ${activeUnit.titleKr}`,
           })
         }
         onAttachAudio={store.attachUnitAudio}
@@ -183,12 +179,15 @@ export function App() {
         onSpeakSequence={speech.speakTranscriptSequence}
         onStopSpeech={speech.stop}
         speakingId={speech.speakingId}
+        vocabMasteredScore={store.vocabMasteredMap[activeUnit.id] ?? 0}
+        onMarkVocabMastered={(pct) => store.markVocabMastered(activeUnit.id, pct)}
+        onRecordMistakes={store.recordMistakes}
         onExit={() => setActiveUnitId(null)}
       />
     );
   }
 
-  // Grammar Exam Room (Resizable Split-Pane + Cross-Pane Blanks + Universal Highlight)
+  // Grammar Exam Room (Resizable Split-Pane + Cross-Pane Blanks + Universal Highlight + 3-Step Mastery)
   if (activeGrammarPack) {
     return (
       <GrammarExamRoom
@@ -208,10 +207,15 @@ export function App() {
             unitId: activeGrammarPack.id,
             unitTitle: activeGrammarPack.isMockExam
               ? activeGrammarPack.titleKr
-              : `${activeGrammarPack.unitNumber}과 문법 · ${activeGrammarPack.titleKr}`,
+              : `${activeGrammarPack.code} · ${activeGrammarPack.titleKr}`,
           })
         }
         onSpeakText={speech.speakText}
+        vocabMasteredScore={store.vocabMasteredMap[activeGrammarPack.id] ?? 0}
+        onMarkVocabMastered={(pct) =>
+          store.markVocabMastered(activeGrammarPack.id, pct)
+        }
+        onRecordMistakes={store.recordMistakes}
         onExit={() => setActiveGrammarId(null)}
       />
     );
@@ -271,6 +275,7 @@ export function App() {
       className={`${appThemeClass} min-h-screen transition-colors duration-200`}
       style={{
         backgroundColor: 'var(--app-bg)',
+        backgroundImage: 'var(--app-bg-image)',
         color: 'var(--app-text)',
       }}
     >
@@ -278,11 +283,13 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={navigateTab}
         theme={store.examTheme}
-        onCycleTheme={cycleTheme}
+        onToggleLightDark={toggleLightDark}
         srsCount={store.srsCards.length}
+        mistakeCount={mistakeCount}
         vipStatus={store.vipStatus}
         onOpenSearch={() => setSearchOpen(true)}
-        onOpenMockPicker={() => setMockPickerOpen(true)}
+        onOpenPocketSprint={() => setPocketSprintOpen(true)}
+        onOpenMistakeExam={() => setMistakeExamOpen(true)}
       />
 
       <main className="pb-16">
@@ -304,10 +311,15 @@ export function App() {
                 units={store.units}
                 speakingUnits={SPEAKING_UNIT_PACKS}
                 progressMap={store.progressMap}
+                vocabMasteredMap={store.vocabMasteredMap}
                 audioMetaMap={store.audioMetaMap}
                 vipStatus={store.vipStatus}
                 examGoal={store.examGoal}
                 onUpdateExamGoal={store.updateExamGoal}
+                studiedDays={store.studiedDays}
+                streakCount={store.streakCount}
+                onToggleStudiedDay={store.toggleStudiedDay}
+                mistakeCount={mistakeCount}
                 history={store.history}
                 srsCards={store.srsCards}
                 onOpenUnit={openUnit}
@@ -315,6 +327,9 @@ export function App() {
                 onOpenSpeakingPack={openSpeakingPack}
                 onRequestVipUnlock={openVipUpgradeModal}
                 onOpenImportStudio={() => setStudioOpen(true)}
+                onOpenPocketSprint={() => setPocketSprintOpen(true)}
+                onOpenSmartMistakeExam={() => setMistakeExamOpen(true)}
+                onOpenIrregularDrill={() => setIrregularDrillOpen(true)}
                 onJumpToSrs={() => navigateTab('srs')}
                 onJumpToTracks={() => navigateTab('tracks')}
               />
@@ -325,7 +340,9 @@ export function App() {
                 theme={store.examTheme}
                 vipStatus={store.vipStatus}
                 progressMap={store.progressMap}
+                vocabMasteredMap={store.vocabMasteredMap}
                 onOpenGrammarPack={openGrammarPack}
+                onOpenIrregularDrill={() => setIrregularDrillOpen(true)}
                 onRequestVipUnlock={openVipUpgradeModal}
                 onSpeakText={speech.speakText}
                 speakingId={speech.speakingId}
@@ -390,9 +407,15 @@ export function App() {
         onClose={() => setSearchOpen(false)}
         units={store.units}
         onSelectUnit={(u) => {
+          const isFreeUnit =
+            Boolean(u.isFreeOverride) ||
+            Boolean(u.isBonusPlus) ||
+            Boolean(u.isTopikSim) ||
+            u.unitNumber <= 3 ||
+            u.unitNumber >= 11;
           const isLocked =
             (u.isMockExam && !hasElite) ||
-            (!u.isMockExam && u.unitNumber > 3 && store.vipStatus.tier === 'free');
+            (!u.isMockExam && !isFreeUnit && store.vipStatus.tier === 'free');
           if (isLocked) openVipUpgradeModal(u.titleKr);
           else openUnit(u);
         }}
@@ -400,130 +423,30 @@ export function App() {
         onJumpTrack={() => navigateTab('tracks')}
       />
 
-      {/* Quick Mock Exam Picker Modal */}
-      {mockPickerOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
-          onClick={() => setMockPickerOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <Award className="h-4 w-4 text-[#4F46E5]" />
-                <h3 className="text-sm font-bold text-[#0F172A]">
-                  Chọn 1 trong 3 Đề thi Flagship Kyunghee 3
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMockPickerOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      {/* 5-Minute Pocket Sprint Modal */}
+      <PocketSprintModal
+        open={pocketSprintOpen}
+        onClose={() => setPocketSprintOpen(false)}
+        srsCards={store.srsCards}
+        onRateSrsCard={store.rateSrsCard}
+        onSpeakText={speech.speakText}
+      />
 
-            <div className="space-y-2.5 p-5">
-              {mockReading && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMockPickerOpen(false);
-                    if (hasElite) openUnit(mockReading);
-                    else openVipUpgradeModal('Kyunghee 3 Reading Flagship Mock (MOCK-R3)');
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-amber-400 hover:bg-amber-50/40"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
-                      <BookOpen className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
-                        <span>Đề thi Tổng hợp Đọc 3</span>
-                        {!hasElite && <Crown className="h-3.5 w-3.5 text-amber-500" />}
-                      </div>
-                      <div className="font-mono text-xs text-[#64748B]">
-                        MOCK-R3 · 30 phút · 15 câu
-                      </div>
-                    </div>
-                  </div>
-                  {hasElite ? (
-                    <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
-                  ) : (
-                    <Lock className="h-4 w-4 text-amber-500" />
-                  )}
-                </button>
-              )}
+      {/* Smart 15-Question Mistake Exam Modal */}
+      <SmartMistakeExamModal
+        open={mistakeExamOpen}
+        onClose={() => setMistakeExamOpen(false)}
+        mistakeBank={store.mistakeBank}
+        onResolveMistake={store.resolveMistakeQuestion}
+        onRecordMistakes={store.recordMistakes}
+      />
 
-              {mockListening && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMockPickerOpen(false);
-                    if (hasElite) openUnit(mockListening);
-                    else openVipUpgradeModal('Kyunghee 3 Listening Full Audio Mock (MOCK-L3)');
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-blue-400 hover:bg-blue-50/40"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
-                      <Headphones className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
-                        <span>Đề thi Tổng hợp Nghe 3</span>
-                        {!hasElite && <Crown className="h-3.5 w-3.5 text-amber-500" />}
-                      </div>
-                      <div className="font-mono text-xs text-[#64748B]">
-                        MOCK-L3 · 25 phút · 15 câu
-                      </div>
-                    </div>
-                  </div>
-                  {hasElite ? (
-                    <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
-                  ) : (
-                    <Lock className="h-4 w-4 text-amber-500" />
-                  )}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMockPickerOpen(false);
-                  if (hasElite) openGrammarPack(GRAMMAR_MOCK_PACK);
-                  else openVipUpgradeModal('Kyunghee 3 Grammar Intensive Mock (MOCK-G3)');
-                }}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition-all hover:border-emerald-400 hover:bg-emerald-50/40"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#DCFCE7] text-[#15803D]">
-                    <ClipboardCheck className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
-                      <span>Đề thi Tổng hợp Ngữ pháp 3</span>
-                      {!hasElite && <Crown className="h-3.5 w-3.5 text-amber-500" />}
-                    </div>
-                    <div className="font-mono text-xs text-[#64748B]">
-                      MOCK-G3 · 25 phút · 25 câu
-                    </div>
-                  </div>
-                </div>
-                {hasElite ? (
-                  <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
-                ) : (
-                  <Lock className="h-4 w-4 text-amber-500" />
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Korean Irregular Conjugation Reflex Drill Modal */}
+      <IrregularVerbDrillModal
+        open={irregularDrillOpen}
+        onClose={() => setIrregularDrillOpen(false)}
+        onSpeakText={speech.speakText}
+      />
 
       {/* VIP Checkout / Upgrade Modal */}
       <VipCheckoutModal

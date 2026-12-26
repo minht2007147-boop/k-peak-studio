@@ -25,7 +25,9 @@ interface GrammarViewProps {
   theme: ExamTheme;
   vipStatus: VipStatus;
   progressMap: Record<string, UnitProgress>;
+  vocabMasteredMap?: Record<string, number>;
   onOpenGrammarPack: (pack: GrammarUnitPack) => void;
+  onOpenIrregularDrill: () => void;
   onRequestVipUnlock: (title: string) => void;
   onSpeakText: (text: string, rate?: number, id?: string) => void;
   speakingId: string | null;
@@ -35,7 +37,9 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
   theme,
   vipStatus,
   progressMap,
+  vocabMasteredMap = {},
   onOpenGrammarPack,
+  onOpenIrregularDrill,
   onRequestVipUnlock,
   onSpeakText,
   speakingId,
@@ -49,8 +53,8 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
   const hasElite = vipStatus.tier === 'vip_elite';
 
   const cardSurface = isSlate
-    ? 'border border-[#2E3340] bg-[#1E2128]'
-    : 'border border-[#E5E7EB] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)]';
+    ? 'border border-[#252F48] bg-[#131826]'
+    : 'border border-slate-200/85 bg-white shadow-[0_12px_32px_-12px_rgba(30,27,75,0.08)]';
 
   const filteredPatterns = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -72,21 +76,29 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <span className="inline-flex rounded-full bg-[#F3E8FF] px-2.5 py-0.5 text-xs font-semibold text-[#7E22CE]">
-            문법 3 · Kyunghee 3
+            문법 3+ · Kyunghee 3 &amp; TOPIK II
           </span>
           <h1
             className={`mt-2 text-2xl font-extrabold tracking-tight ${
               isSlate ? 'text-white' : 'text-[#0F172A]'
             }`}
           >
-            Ngữ pháp 3 · 10 Phòng Luyện Đề & Sổ tay 28 Cấu trúc
+            Ngữ pháp 3+ · Trị Cặp Dễ Nhầm, Chia Bất Quy Tắc &amp; Sổ tay 28 Cấu trúc
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Phòng thi 2 cột kéo được, điền chỗ trống [ ㉠ ] [ ㉡ ], giải thích 4 lớp và Quiz Từ vựng chốt bài.
+            Phòng thi 2 cột kéo được, điền chỗ trống [ ㉠ ] [ ㉡ ], Soi Ngữ pháp X-Ray và Vòng lặp Chốt Từ vựng 3 bước.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-open-irregular-drill"
+            type="button"
+            onClick={onOpenIrregularDrill}
+            className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F59E0B] to-[#D97706] px-4 py-2 text-xs font-black text-[#451A03] shadow-sm hover:brightness-105"
+          >
+            <span>⚡ Phản xạ Bất quy tắc (ㅂ·ㄷ·ㄹ·르·ㅎ·ㅅ)</span>
+          </button>
           <button
             id="grammar-tab-rooms"
             type="button"
@@ -95,12 +107,12 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
               subTab === 'rooms'
                 ? 'bg-[#4F46E5] text-white'
                 : isSlate
-                  ? 'border border-[#2E3340] bg-[#1E2128] text-slate-300'
-                  : 'border border-[#E5E7EB] bg-white text-[#64748B] hover:text-[#0F172A]'
+                  ? 'border border-[#252F48] bg-[#131826] text-slate-300'
+                  : 'border border-slate-200 bg-white text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <ClipboardCheck className="h-3.5 w-3.5" />
-            Phòng Luyện Đề (10 bài + Mock)
+            Phòng Luyện Đề ({GRAMMAR_UNIT_PACKS.length} bài + Mock)
           </button>
           <button
             id="grammar-tab-guide"
@@ -110,8 +122,8 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
               subTab === 'guide'
                 ? 'bg-[#4F46E5] text-white'
                 : isSlate
-                  ? 'border border-[#2E3340] bg-[#1E2128] text-slate-300'
-                  : 'border border-[#E5E7EB] bg-white text-[#64748B] hover:text-[#0F172A]'
+                  ? 'border border-[#252F48] bg-[#131826] text-slate-300'
+                  : 'border border-slate-200 bg-white text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
@@ -148,7 +160,7 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
                   {GRAMMAR_MOCK_PACK.titleKr}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#64748B]">
-                  {GRAMMAR_MOCK_PACK.titleVn} · Có thanh kéo 2 bên & Bảng công thức tham chiếu
+                  {GRAMMAR_MOCK_PACK.titleVn} · Có thanh kéo 2 bên &amp; Bảng công thức tham chiếu
                 </p>
               </div>
               <motion.button
@@ -177,12 +189,16 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
             </div>
           </SpotlightCard>
 
-          {/* 10 Grammar Practice Units Grid */}
+          {/* Grammar Practice Units Grid (including Confusable Pairs Mastery Packs) */}
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
             {GRAMMAR_UNIT_PACKS.map((gp) => {
-              const isFreeUnit = gp.unitNumber <= 3 || gp.unitNumber >= 11;
+              const isFreeUnit =
+                Boolean(gp.isFreeOverride) ||
+                gp.unitNumber <= 3 ||
+                gp.unitNumber >= 11;
               const isLocked = !isFreeUnit && !hasVip;
               const prog = progressMap[gp.id];
+              const isMastered = (vocabMasteredMap[gp.id] ?? 0) >= 80;
 
               return (
                 <SpotlightCard
@@ -193,9 +209,15 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
                   <div className="flex h-full flex-col justify-between p-5">
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded-full bg-[#F3E8FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#7E22CE]">
-                            문법 3
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              gp.isConfusablePack
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-[#F3E8FF] text-[#7E22CE]'
+                            }`}
+                          >
+                            {gp.isConfusablePack ? 'CẶP DỄ NHẦM' : '문법 3+'}
                           </span>
                           {isFreeUnit ? (
                             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
@@ -205,6 +227,11 @@ export const GrammarView: React.FC<GrammarViewProps> = ({
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
                               <Crown className="h-2.5 w-2.5 text-amber-600" />
                               VIP
+                            </span>
+                          )}
+                          {isMastered && (
+                            <span className="rounded-full bg-gradient-to-r from-[#FDE68A] to-[#F59E0B] px-2 py-0.5 font-mono text-[10px] font-black text-[#451A03]">
+                              ✓ MASTERED
                             </span>
                           )}
                         </div>

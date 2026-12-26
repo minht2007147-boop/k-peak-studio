@@ -8,11 +8,13 @@ import {
   Menu,
   Moon,
   RotateCcw,
+  Ruler,
   Sun,
   Sunset,
   X,
 } from 'lucide-react';
 import type { ExamTheme } from '../types';
+import { KPeakKoreanLogo } from './KPeakKoreanLogo';
 
 export interface NavQuestionState {
   id: string;
@@ -23,12 +25,12 @@ export interface NavQuestionState {
 }
 
 interface RealExamShellProps {
-  badgeTop: string; // e.g. "K-PEAK"
-  badgeBottom: string; // e.g. "경희 3"
+  badgeTop?: string;
+  badgeBottom?: string;
   headerTitle: string;
   remainingSec: number;
   isCountdown: boolean;
-  partLabel: string; // e.g. "PASSAGE 1", "LISTENING 1", "GRAMMAR 1"
+  partLabel: string;
   bannerInstruction: string;
   examTheme: ExamTheme;
   onChangeTheme: (t: ExamTheme) => void;
@@ -51,9 +53,31 @@ interface RealExamShellProps {
   children: React.ReactNode;
 }
 
+const THEME_META: Record<
+  ExamTheme,
+  { next: ExamTheme; label: string; shortLabel: string; Icon: typeof Sun }
+> = {
+  paper: {
+    next: 'sepia',
+    label: 'Chuẩn thi Sáng',
+    shortLabel: 'Sáng',
+    Icon: Sun,
+  },
+  sepia: {
+    next: 'slate',
+    label: 'Giấy kem #FAF6EE',
+    shortLabel: 'Giấy kem',
+    Icon: Sunset,
+  },
+  slate: {
+    next: 'paper',
+    label: 'Đêm dịu mắt #0F172A',
+    shortLabel: 'Đêm dịu',
+    Icon: Moon,
+  },
+};
+
 export const RealExamShell: React.FC<RealExamShellProps> = ({
-  badgeTop,
-  badgeBottom,
   headerTitle,
   remainingSec,
   isCountdown,
@@ -80,7 +104,9 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
   children,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [lineGuideOn, setLineGuideOn] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const lineGuideRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -93,6 +119,26 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
     return () => window.removeEventListener('mousedown', onDocDown);
   }, [menuOpen]);
 
+  // 60fps Zero-Rerender Reading Line Guide tracking mouse Y
+  useEffect(() => {
+    if (!lineGuideOn) return;
+    const updateY = (clientY: number) => {
+      if (lineGuideRef.current) {
+        lineGuideRef.current.style.transform = `translate3d(0, ${Math.max(48, clientY - 18)}px, 0)`;
+      }
+    };
+    const onMove = (e: MouseEvent) => updateY(e.clientY);
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches[0]) updateY(e.touches[0].clientY);
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('touchmove', onTouch, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('touchmove', onTouch);
+    };
+  }, [lineGuideOn]);
+
   const isSlate = examTheme === 'slate';
   const themeClass =
     examTheme === 'sepia'
@@ -100,6 +146,9 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
       : isSlate
         ? 'exam-theme-slate'
         : 'exam-theme-paper';
+
+  const currentThemeMeta = THEME_META[examTheme] ?? THEME_META.paper;
+  const ThemeIcon = currentThemeMeta.Icon;
 
   const minsRemaining = Math.ceil(remainingSec / 60);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, '0');
@@ -114,239 +163,391 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
         color: 'var(--exam-text)',
       }}
     >
-      {/* 1. TOP OFFICIAL IELTS REAL EXAM HEADER (56px, pure white, minimal) */}
+      {/* 60fps Reading Line Guide Focus Band */}
+      {lineGuideOn && (
+        <div
+          ref={lineGuideRef}
+          id="reading-line-guide-band"
+          aria-hidden="true"
+          className="pointer-events-none fixed top-0 right-0 left-0 z-30 h-9 border-y transition-colors"
+          style={{
+            transform: 'translate3d(0, 220px, 0)',
+            borderColor: isSlate
+              ? 'rgba(129, 140, 248, 0.55)'
+              : 'rgba(79, 70, 229, 0.38)',
+            background: isSlate
+              ? 'linear-gradient(90deg, rgba(99,102,241,0.14), rgba(251,191,36,0.10), rgba(99,102,241,0.14))'
+              : 'linear-gradient(90deg, rgba(79,70,229,0.07), rgba(253,224,71,0.18), rgba(79,70,229,0.07))',
+          }}
+        />
+      )}
+
+      {/* 1. SLIM 48px (h-12) OFFICIAL REAL-EXAMS HEADER BAR */}
       <header
-        className="relative z-40 flex h-14 shrink-0 items-center justify-between border-b px-4 sm:px-5"
+        className="relative z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5"
         style={{
           backgroundColor: 'var(--exam-bg)',
           borderColor: 'var(--exam-border)',
         }}
       >
-        <div className="flex min-w-0 items-center gap-3">
-          {/* Official Circular Gold Emblem Seal */}
+        {/* Left: Back + Compact KPeakKoreanLogo + Exam Title */}
+        <div className="flex min-w-0 items-center gap-2.5">
           <button
             id="btn-exit-exam"
             type="button"
             onClick={onExit}
             title="Quay về Kho đề"
-            className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#B45309] bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#D97706] text-[#451A03] shadow-xs transition-transform hover:scale-105"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg pr-1.5 py-0.5 transition-opacity hover:opacity-85"
           >
-            <span className="text-[9px] leading-none font-black tracking-tight">
-              {badgeTop}
-            </span>
-            <span className="kr-text mt-0.5 text-[7px] leading-none font-extrabold">
-              {badgeBottom}
-            </span>
+            <ArrowLeft className="h-3.5 w-3.5 text-[#4F46E5]" />
+            <KPeakKoreanLogo compact isDark={isSlate} />
           </button>
 
-          {/* 2-Line Title + Remaining Time */}
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px sm:inline-block"
+            style={{ backgroundColor: 'var(--exam-border)' }}
+          />
+
           <div className="min-w-0">
-            <div className="kr-text truncate text-sm font-bold leading-tight">
+            <div className="kr-text truncate text-xs font-extrabold sm:text-[13px]">
               {headerTitle}
-            </div>
-            <div
-              className={`mt-0.5 text-xs ${
-                isCountdown && remainingSec <= 120
-                  ? 'font-bold text-rose-600'
-                  : ''
-              }`}
-              style={
-                !(isCountdown && remainingSec <= 120)
-                  ? { color: 'var(--exam-muted)' }
-                  : undefined
-              }
-            >
-              {isCountdown
-                ? `${minsRemaining} minutes remaining (${mm}:${ss})`
-                : `Elapsed time: ${mm}:${ss}`}
             </div>
           </div>
         </div>
 
-        {/* Right: Minimal Hamburger Menu (☰) */}
-        <div className="relative" ref={menuRef}>
+        {/* Center: Crisp Monospace Timer */}
+        <div
+          className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold ${
+            isCountdown && remainingSec <= 120
+              ? 'border-rose-400 bg-rose-500/10 text-rose-600'
+              : ''
+          }`}
+          style={
+            !(isCountdown && remainingSec <= 120)
+              ? {
+                  borderColor: 'var(--exam-border)',
+                  backgroundColor: 'var(--exam-surface)',
+                }
+              : undefined
+          }
+          title={
+            isCountdown
+              ? `Còn khoảng ${minsRemaining} phút`
+              : 'Thời gian làm bài'
+          }
+        >
+          {isCountdown ? `⏱ ${mm}:${ss}` : `${mm}:${ss}`}
+        </div>
+
+        {/* Right: Quick 1-Click Precision Controls + Hamburger */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* 1-Click 3-Mode Eye-Care Switcher */}
           <button
-            id="btn-real-exam-menu"
+            id="btn-cycle-exam-theme"
             type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            aria-label="Mở menu phòng thi"
-            className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+            onClick={() => onChangeTheme(currentThemeMeta.next)}
+            title={`Đổi chế độ nền (Đang dùng: ${currentThemeMeta.label})`}
+            className="hidden items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors hover:border-[#4F46E5] sm:inline-flex"
+            style={{ borderColor: 'var(--exam-border)' }}
           >
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            <ThemeIcon className="h-3.5 w-3.5 text-amber-500" />
+            <span className="hidden lg:inline">{currentThemeMeta.shortLabel}</span>
           </button>
 
-          {menuOpen && (
-            <div
-              className={`absolute top-11 right-0 z-50 w-64 space-y-3 rounded-xl border p-3.5 text-xs shadow-2xl ${
-                isSlate
-                  ? 'border-slate-700 bg-slate-900 text-slate-100'
-                  : 'border-slate-200 bg-white text-slate-800'
-              }`}
+          {/* Font Size A- / A+ & Sans/Serif */}
+          <div
+            className="hidden items-center rounded-lg border p-0.5 text-[11px] font-bold md:inline-flex"
+            style={{ borderColor: 'var(--exam-border)' }}
+          >
+            <button
+              id="btn-font-decrease"
+              type="button"
+              onClick={() => onChangeFontSize((s) => Math.max(13, s - 1))}
+              className="rounded px-1.5 py-0.5 hover:bg-indigo-500/10"
+              title="Giảm cỡ chữ"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onExit();
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+              A-
+            </button>
+            <button
+              id="btn-font-increase"
+              type="button"
+              onClick={() => onChangeFontSize((s) => Math.min(20, s + 1))}
+              className="rounded px-1.5 py-0.5 hover:bg-indigo-500/10"
+              title="Tăng cỡ chữ"
+            >
+              A+
+            </button>
+            <button
+              id="btn-font-family"
+              type="button"
+              onClick={onToggleFontStyle}
+              className="rounded border-l px-1.5 py-0.5 font-semibold hover:bg-indigo-500/10"
+              style={{ borderColor: 'var(--exam-border)' }}
+              title="Đổi phông Sans / Serif"
+            >
+              {fontStyle === 'sans' ? 'Sans' : 'Serif'}
+            </button>
+          </div>
+
+          {/* Reading Line Guide Toggle */}
+          <button
+            id="btn-toggle-line-guide"
+            type="button"
+            onClick={() => setLineGuideOn((v) => !v)}
+            title="Thước đọc tập trung (Reading Line Guide)"
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+              lineGuideOn
+                ? 'border-[#4F46E5] bg-indigo-500/15 text-[#4F46E5]'
+                : 'hover:border-[#4F46E5]'
+            }`}
+            style={!lineGuideOn ? { borderColor: 'var(--exam-border)' } : undefined}
+          >
+            <Ruler className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Thước đọc</span>
+          </button>
+
+          {/* Eye Toggle Highlights */}
+          <button
+            id="btn-toggle-highlights"
+            type="button"
+            onClick={onToggleHighlights}
+            title={hideHighlights ? 'Hiện lại Highlight' : 'Tạm ẩn Highlight để đọc sạch'}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+              hideHighlights
+                ? 'border-amber-500 bg-amber-500/15 text-amber-600'
+                : 'hover:border-[#4F46E5]'
+            }`}
+            style={!hideHighlights ? { borderColor: 'var(--exam-border)' } : undefined}
+          >
+            {hideHighlights ? (
+              <EyeOff className="h-3.5 w-3.5" />
+            ) : (
+              <Eye className="h-3.5 w-3.5 text-[#4F46E5]" />
+            )}
+          </button>
+
+          {/* Overflow Hamburger Menu */}
+          <div className="relative" ref={menuRef}>
+            <button
+              id="btn-real-exam-menu"
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label="Mở menu phòng thi"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:border-[#4F46E5]"
+              style={{ borderColor: 'var(--exam-border)' }}
+            >
+              {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+
+            {menuOpen && (
+              <div
+                className={`absolute top-10 right-0 z-50 w-64 space-y-3 rounded-xl border p-3.5 text-xs shadow-2xl ${
+                  isSlate
+                    ? 'border-slate-700 bg-slate-900 text-slate-100'
+                    : 'border-slate-200 bg-white text-slate-800'
+                }`}
               >
-                <ArrowLeft className="h-4 w-4 text-[#4F46E5]" />
-                Quay về Kho đề
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onExit();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <ArrowLeft className="h-4 w-4 text-[#4F46E5]" />
+                  Quay về Kho đề
+                </button>
 
-              <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                <div className="mb-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                  Chế độ bảo vệ mắt
+                <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                  <div className="mb-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                    3 Chế độ bảo vệ mắt
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'paper', label: 'Sáng', icon: Sun },
+                        { id: 'sepia', label: 'Giấy kem', icon: Sunset },
+                        { id: 'slate', label: 'Đêm dịu', icon: Moon },
+                      ] as const
+                    ).map((t) => {
+                      const Icon = t.icon;
+                      return (
+                        <button
+                          key={t.id}
+                          id={`btn-theme-${t.id}`}
+                          type="button"
+                          onClick={() => onChangeTheme(t.id)}
+                          className={`flex flex-col items-center gap-1 rounded-lg border py-1.5 text-[11px] font-semibold ${
+                            examTheme === t.id
+                              ? 'border-[#4F46E5] bg-indigo-50 text-[#312E81]'
+                              : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { id: 'paper', label: 'Sáng', icon: Sun },
-                      { id: 'sepia', label: 'Kem', icon: Sunset },
-                      { id: 'slate', label: 'Tối', icon: Moon },
-                    ] as const
-                  ).map((t) => {
-                    const Icon = t.icon;
-                    return (
-                      <button
-                        key={t.id}
-                        id={`btn-theme-${t.id}`}
-                        type="button"
-                        onClick={() => onChangeTheme(t.id)}
-                        className={`flex flex-col items-center gap-1 rounded-lg border py-1.5 text-[11px] font-semibold ${
-                          examTheme === t.id
-                            ? 'border-[#D97706] bg-amber-50 text-amber-900'
-                            : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {t.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                <span className="font-semibold">Cỡ chữ ({fontSizePx}px)</span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onChangeFontSize((s) => Math.max(13, s - 1))}
-                    className="rounded border border-slate-200 px-2 py-0.5 font-bold hover:border-amber-500"
-                  >
-                    A-
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeFontSize((s) => Math.min(20, s + 1))}
-                    className="rounded border border-slate-200 px-2 py-0.5 font-bold hover:border-amber-500"
-                  >
-                    A+
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onToggleFontStyle}
-                    className="rounded border border-slate-200 px-2 py-0.5 font-semibold hover:border-amber-500"
-                  >
-                    {fontStyle === 'sans' ? 'Sans' : 'Serif'}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                id="btn-toggle-highlights"
-                type="button"
-                onClick={onToggleHighlights}
-                className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-2.5 py-2 font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                <span className="inline-flex items-center gap-2">
-                  {hideHighlights ? (
-                    <EyeOff className="h-4 w-4 text-amber-500" />
-                  ) : (
-                    <Eye className="h-4 w-4 text-[#4F46E5]" />
-                  )}
-                  {hideHighlights ? 'Đang ẩn Highlight' : 'Đang hiện Highlight'}
-                </span>
-              </button>
-
-              {submitted && (
-                <div className="space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                  {wrongCount > 0 && (
+                <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                  <span className="font-semibold">Cỡ chữ ({fontSizePx}px)</span>
+                  <div className="flex items-center gap-1">
                     <button
-                      id="btn-retry-wrong"
+                      type="button"
+                      onClick={() => onChangeFontSize((s) => Math.max(13, s - 1))}
+                      className="rounded border border-slate-200 px-2 py-0.5 font-bold hover:border-[#4F46E5]"
+                    >
+                      A-
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeFontSize((s) => Math.min(20, s + 1))}
+                      className="rounded border border-slate-200 px-2 py-0.5 font-bold hover:border-[#4F46E5]"
+                    >
+                      A+
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onToggleFontStyle}
+                      className="rounded border border-slate-200 px-2 py-0.5 font-semibold hover:border-[#4F46E5]"
+                    >
+                      {fontStyle === 'sans' ? 'Sans' : 'Serif'}
+                    </button>
+                  </div>
+                </div>
+
+                {submitted && (
+                  <div className="space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                    {wrongCount > 0 && (
+                      <button
+                        id="btn-retry-wrong"
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onRetryWrong();
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 py-2 font-bold text-white hover:bg-amber-600"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Làm lại {wrongCount} câu sai
+                      </button>
+                    )}
+                    <button
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
-                        onRetryWrong();
+                        onResetAll();
                       }}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 py-2 font-bold text-white hover:bg-amber-600"
+                      className="w-full rounded-lg border border-slate-200 py-1.5 font-semibold hover:bg-slate-50 dark:border-slate-700"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Làm lại {wrongCount} câu sai
+                      Làm mới từ đầu
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onResetAll();
-                    }}
-                    className="w-full rounded-lg border border-slate-200 py-1.5 font-semibold hover:bg-slate-50"
-                  >
-                    Làm mới từ đầu
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* 2. FULL-WIDTH OFFICIAL #F2F2EE PASSAGE INSTRUCTION BANNER */}
-      <div className="shrink-0 px-3 pt-2.5 pb-1.5">
+      {/* 2. CALM OFFICIAL PASSAGE INSTRUCTION STRIP */}
+      <div className="shrink-0 px-3 pt-2 pb-1">
         <div
-          className="rounded-[6px] border px-4 py-2.5 sm:px-5"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border px-3.5 py-2 sm:px-4"
           style={{
             backgroundColor: isSlate
               ? '#1E293B'
               : examTheme === 'sepia'
                 ? '#EFE7D6'
-                : '#F2F2EE',
-            borderColor: isSlate ? '#334155' : '#E5E5DF',
+                : '#F1F5F9',
+            borderColor: isSlate ? '#334155' : '#E2E8F0',
           }}
         >
-          <div className="text-[13px] font-extrabold tracking-wide uppercase">
-            {partLabel}
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <span className="font-mono text-xs font-extrabold tracking-wide uppercase">
+              {partLabel}
+            </span>
+            <span
+              className="kr-text text-xs"
+              style={{ color: 'var(--exam-muted)' }}
+            >
+              {bannerInstruction}
+            </span>
           </div>
-          <div
-            className="mt-0.5 text-xs"
+          <span
+            className="hidden font-mono text-[11px] font-semibold md:inline"
             style={{ color: 'var(--exam-muted)' }}
           >
-            {bannerInstruction}
-          </div>
+            Đã trả lời {answeredCount}/{questions.length}
+          </span>
         </div>
       </div>
 
-      {/* Optional Listening Audio Bar */}
+      {/* Optional Listening Master Audio Bar */}
       {subHeaderSlot}
 
       {/* 3. MAIN 2-COLUMN SPLIT WORKSPACE */}
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        {children}
+      <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
 
-        {/* Floating Dark Square ← → Prev/Next Buttons (bottom-right above footer) */}
-        <div className="pointer-events-auto fixed right-4 bottom-[62px] z-30 flex items-center gap-1.5">
+      {/* 4. SLIM h-12 (48px) BOTTOM EXAM NAVIGATOR */}
+      <footer
+        id="exam-bottom-navigator"
+        className="z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-t px-3 sm:px-4"
+        style={{
+          backgroundColor: 'var(--exam-bg)',
+          borderColor: 'var(--exam-border)',
+        }}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto py-1">
+          <span className="hidden shrink-0 font-mono text-[11px] font-extrabold tracking-tight uppercase sm:inline">
+            {partLabel}
+          </span>
+
+          <div className="flex items-center gap-1">
+            {questions.map((q, idx) => {
+              const isActive = idx === activeIndex;
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => onSelectQuestion(idx)}
+                  title={`Câu ${q.number}${q.flagged ? ' (Đã đánh dấu)' : ''}`}
+                  className={`flex h-7 min-w-7 items-center justify-center rounded-[4px] border px-1.5 font-mono text-xs font-bold transition-colors ${
+                    submitted
+                      ? q.isCorrect
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                        : 'border-rose-500 bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-200'
+                      : isActive
+                        ? 'border-[1.5px] border-[#4F46E5] bg-indigo-50 font-black text-[#312E81] dark:border-indigo-400 dark:bg-indigo-950/70 dark:text-white'
+                        : q.flagged
+                          ? 'border-amber-500 bg-amber-50 text-amber-800'
+                          : q.answered
+                            ? 'border-slate-500 bg-slate-800 text-white dark:border-slate-500 dark:bg-slate-700'
+                            : 'border-slate-300 text-slate-600 hover:border-[#4F46E5] dark:border-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {q.number}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right: Prev / Next Square Buttons + Submit Button */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             id="btn-floating-prev"
             type="button"
             onClick={() => onSelectQuestion(activeIndex - 1)}
             disabled={activeIndex <= 0}
             aria-label="Câu trước"
-            className="flex h-10 w-10 items-center justify-center rounded-[4px] bg-[#18181B] text-white shadow-md transition-opacity hover:bg-black disabled:opacity-35"
+            className="flex h-8 w-8 items-center justify-center rounded-[5px] bg-[#1E293B] text-white transition-opacity hover:bg-[#0F172A] disabled:opacity-35"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
           </button>
           <button
             id="btn-floating-next"
@@ -354,96 +555,43 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
             onClick={() => onSelectQuestion(activeIndex + 1)}
             disabled={activeIndex >= questions.length - 1}
             aria-label="Câu tiếp theo"
-            className="flex h-10 w-10 items-center justify-center rounded-[4px] bg-[#18181B] text-white shadow-md transition-opacity hover:bg-black disabled:opacity-35"
+            className="flex h-8 w-8 items-center justify-center rounded-[5px] bg-[#1E293B] text-white transition-opacity hover:bg-[#0F172A] disabled:opacity-35"
           >
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            id="btn-submit-unit"
+            type="button"
+            onClick={submitted ? (wrongCount > 0 ? onRetryWrong : onResetAll) : onSubmit}
+            className={`ml-1 inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold text-white shadow-xs transition-colors ${
+              submitted
+                ? wrongCount > 0
+                  ? 'bg-amber-500 hover:bg-amber-600'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+                : 'bg-[#4F46E5] hover:bg-[#4338CA]'
+            }`}
+          >
+            {submitted ? (
+              wrongCount > 0 ? (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Làm lại sai ({wrongCount})</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                  <span>Làm lại mới</span>
+                </>
+              )
+            ) : (
+              <>
+                <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                <span>Nộp bài</span>
+              </>
+            )}
           </button>
         </div>
-      </div>
-
-      {/* 4. OFFICIAL IELTS REAL EXAM BOTTOM FOOTER BAR (52px) */}
-      <footer
-        id="exam-bottom-navigator"
-        className="z-30 flex h-[52px] shrink-0 items-center justify-between border-t"
-        style={{
-          backgroundColor: 'var(--exam-bg)',
-          borderColor: 'var(--exam-border)',
-        }}
-      >
-        <div className="flex min-w-0 flex-1 items-center justify-start gap-4 overflow-x-auto px-4 sm:justify-center">
-          <div className="flex shrink-0 items-center gap-2 text-xs">
-            <span className="font-extrabold tracking-tight uppercase">
-              {partLabel}
-            </span>
-            <span className="hidden text-[11px] sm:inline" style={{ color: 'var(--exam-muted)' }}>
-              {answeredCount} of {questions.length}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {questions.map((q, idx) => {
-              const isActive = idx === activeIndex;
-              const topTickColor = submitted
-                ? q.isCorrect
-                  ? 'bg-emerald-500'
-                  : 'bg-rose-500'
-                : q.flagged
-                  ? 'bg-amber-500'
-                  : q.answered
-                    ? 'bg-[#111827] dark:bg-indigo-400'
-                    : 'bg-slate-300 dark:bg-slate-700';
-
-              return (
-                <button
-                  key={q.id}
-                  type="button"
-                  onClick={() => onSelectQuestion(idx)}
-                  className="group flex flex-col items-center gap-1"
-                  title={`Câu ${q.number}${q.flagged ? ' (Đã đánh dấu)' : ''}`}
-                >
-                  {/* Signature tiny horizontal tick bar right above each question square */}
-                  <span
-                    className={`h-[3px] w-6 rounded-full transition-colors ${topTickColor}`}
-                  />
-                  <span
-                    className={`flex h-7 min-w-7 items-center justify-center rounded-[2px] border px-1 font-mono text-xs font-semibold transition-colors ${
-                      submitted
-                        ? q.isCorrect
-                          ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                          : 'border-rose-500 bg-rose-50 text-rose-800'
-                        : isActive
-                          ? 'border-[1.5px] border-[#D97706] bg-amber-50/40 font-extrabold text-[#111827] dark:text-white'
-                          : q.answered
-                            ? 'border-slate-400 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white'
-                            : 'border-slate-300 text-slate-600 hover:border-amber-500 dark:border-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {q.number}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Far-Right Official Checkmark Submit Button (✓) */}
-        <button
-          id="btn-submit-unit"
-          type="button"
-          onClick={submitted ? onRetryWrong : onSubmit}
-          title={submitted ? 'Làm lại câu sai' : 'Nộp bài (Submit)'}
-          className={`flex h-full w-16 shrink-0 items-center justify-center border-l transition-colors ${
-            submitted
-              ? 'border-slate-200 bg-emerald-600 text-white hover:bg-emerald-700'
-              : 'border-slate-200 bg-[#F3F4F6] text-slate-700 hover:bg-[#111827] hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-          }`}
-        >
-          {submitted && wrongCount > 0 ? (
-            <RotateCcw className="h-5 w-5" />
-          ) : (
-            <Check className="h-6 w-6 stroke-[2.5]" />
-          )}
-        </button>
       </footer>
     </div>
   );

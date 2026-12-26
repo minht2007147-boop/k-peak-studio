@@ -19,7 +19,6 @@ import {
   Lightbulb,
   Lock,
   MessageSquare,
-  RotateCcw,
   Sparkles,
   Target,
   Volume2,
@@ -31,13 +30,20 @@ import type {
   ExamTheme,
   GrammarUnitPack,
   HighlightSpan,
+  MistakeQuestionRecord,
   UnitProgress,
   UnitVocabItem,
 } from '../types';
 import { DetailedExplanationBox } from './DetailedExplanationBox';
 import { HighlightableText } from './HighlightableText';
+import {
+  LinguisticLensSentence,
+  PostSubmitSuperBar,
+  type PostSubmitTranslationMode,
+} from './PostSubmitLinguisticView';
 import { RealExamShell } from './RealExamShell';
 import { ResizableSplitPane } from './ResizableSplitPane';
+import { UnitMasteryLoopPanel } from './UnitMasteryLoopPanel';
 import { VocabEndQuiz } from './VocabEndQuiz';
 
 interface GrammarExamRoomProps {
@@ -66,6 +72,11 @@ interface GrammarExamRoomProps {
   }) => void;
   onSaveSrs: (phrase: string, contextSentence: string, note?: string) => boolean;
   onSpeakText: (text: string, rate?: number, id?: string) => void;
+  vocabMasteredScore?: number;
+  onMarkVocabMastered?: (scorePercent: number) => void;
+  onRecordMistakes?: (
+    items: Omit<MistakeQuestionRecord, 'wrongCount' | 'lastWrongAt'>[],
+  ) => void;
   onExit: () => void;
 }
 
@@ -181,6 +192,9 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
   onRecordHistory,
   onSaveSrs,
   onSpeakText,
+  vocabMasteredScore = 0,
+  onMarkVocabMastered,
+  onRecordMistakes,
   onExit,
 }) => {
   const [answers, setAnswers] = useState<Record<string, string>>(
@@ -202,6 +216,13 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [vocabQuizOpen, setVocabQuizOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // v6.0 Post-Submit Superpowers State
+  const [translationMode, setTranslationMode] =
+    useState<PostSubmitTranslationMode>('paragraph');
+  const [grammarXRayOn, setGrammarXRayOn] = useState(false);
+  const [slashChunkOn, setSlashChunkOn] = useState(false);
+  const [pronunciationOn, setPronunciationOn] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -324,8 +345,34 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
     const pct = Math.round((correctIds.length / Math.max(total, 1)) * 100);
 
     setSubmitted(true);
+    setTranslationMode('paragraph');
+    setShowFormulaCard(true);
     setSelectedSlotId(null);
     if (pct >= 80) launchConfetti();
+
+    const wrongRecords = pack.questions
+      .filter(
+        (q) =>
+          answers[q.id] !== q.correctKey &&
+          Array.isArray(q.options) &&
+          q.options.length >= 2,
+      )
+      .map((q) => ({
+        key: `${pack.id}::${q.id}`,
+        sourceId: pack.id,
+        sourceTitle: `${pack.code} · ${pack.titleKr}`,
+        skill: 'grammar' as const,
+        promptKr: q.promptKr,
+        promptVn: q.promptVn,
+        dialogueA: q.dialogueA,
+        options: q.options,
+        correctKey: q.correctKey,
+        explanationVn: q.explanationVn,
+        formulaTip: q.formulaTip,
+      }));
+    if (wrongRecords.length > 0) {
+      onRecordMistakes?.(wrongRecords);
+    }
 
     onSaveProgress(pack.id, (prev) => ({
       ...prev,
@@ -367,7 +414,7 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
   ).length;
   const wrongCount = pack.questions.length - correctCount;
 
-  const [fontSizePx, setFontSizePx] = useState(15);
+  const [fontSizePx, setFontSizePx] = useState(15.5);
   const [fontStyle, setFontStyle] = useState<'sans' | 'serif'>('sans');
   const [activeQuestionIdx, setActiveQuestionIdx] = useState(0);
   const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -397,15 +444,32 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
   const displaySec =
     countdownTotal > 0 ? Math.max(0, countdownTotal - elapsedSec) : elapsedSec;
 
+  const lensActive =
+    submitted && (grammarXRayOn || slashChunkOn || pronunciationOn);
+
   const leftPaneContent = (
     <div className="space-y-6">
+      {submitted && (
+        <PostSubmitSuperBar
+          skill="grammar"
+          translationMode={translationMode}
+          onChangeTranslationMode={setTranslationMode}
+          grammarXRayOn={grammarXRayOn}
+          onToggleGrammarXRay={() => setGrammarXRayOn((v) => !v)}
+          slashChunkOn={slashChunkOn}
+          onToggleSlashChunk={() => setSlashChunkOn((v) => !v)}
+          pronunciationOn={pronunciationOn}
+          onTogglePronunciation={() => setPronunciationOn((v) => !v)}
+        />
+      )}
+
       <div
         className="flex flex-wrap items-center justify-between gap-2 border-b pb-4"
         style={{ borderColor: 'var(--exam-border)' }}
       >
         <div>
           <span className="inline-flex rounded-full bg-[#F3E8FF] px-2.5 py-0.5 text-[11px] font-bold text-[#7E22CE]">
-            {pack.code} · 문법 3
+            {pack.code} · 문법 3+
           </span>
           <h2 className="kr-text mt-1.5 text-lg font-extrabold">
             {pack.contextTitleKr}
@@ -462,17 +526,30 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
                   </span>
                 )}
                 <p className="kr-text text-[15px] leading-8 font-medium">
-                  <HighlightableText
-                    sentenceId={`${blank.slotId}-before`}
-                    text={blank.beforeKr}
-                    spans={highlightsMap[`${pack.id}::${blank.slotId}-before`] ?? []}
-                    hideHighlights={hideHighlights}
-                    isSpotlight={false}
-                    onChangeSpans={(u) =>
-                      onUpdateHighlights(pack.id, `${blank.slotId}-before`, u)
-                    }
-                    onSaveSrs={handleSaveSrsWithToast}
-                  />
+                  {lensActive ? (
+                    <LinguisticLensSentence
+                      sentence={{
+                        id: `${blank.slotId}-before`,
+                        text: blank.beforeKr,
+                      }}
+                      grammarXRayOn={grammarXRayOn}
+                      slashChunkOn={slashChunkOn}
+                      pronunciationOn={pronunciationOn}
+                      onSaveSrs={handleSaveSrsWithToast}
+                    />
+                  ) : (
+                    <HighlightableText
+                      sentenceId={`${blank.slotId}-before`}
+                      text={blank.beforeKr}
+                      spans={highlightsMap[`${pack.id}::${blank.slotId}-before`] ?? []}
+                      hideHighlights={hideHighlights}
+                      isSpotlight={false}
+                      onChangeSpans={(u) =>
+                        onUpdateHighlights(pack.id, `${blank.slotId}-before`, u)
+                      }
+                      onSaveSrs={handleSaveSrsWithToast}
+                    />
+                  )}
                   <GrammarInlineSlot
                     slotId={blank.slotId}
                     label={blank.label}
@@ -482,26 +559,44 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
                     isWrong={isWrong}
                     onClick={() => handleSlotClick(blank.slotId)}
                   />
-                  {blank.afterKr && (
-                    <HighlightableText
-                      sentenceId={`${blank.slotId}-after`}
-                      text={blank.afterKr}
-                      spans={highlightsMap[`${pack.id}::${blank.slotId}-after`] ?? []}
-                      hideHighlights={hideHighlights}
-                      isSpotlight={false}
-                      onChangeSpans={(u) =>
-                        onUpdateHighlights(pack.id, `${blank.slotId}-after`, u)
-                      }
-                      onSaveSrs={handleSaveSrsWithToast}
-                    />
-                  )}
+                  {blank.afterKr &&
+                    (lensActive ? (
+                      <LinguisticLensSentence
+                        sentence={{
+                          id: `${blank.slotId}-after`,
+                          text: blank.afterKr,
+                        }}
+                        grammarXRayOn={grammarXRayOn}
+                        slashChunkOn={slashChunkOn}
+                        pronunciationOn={pronunciationOn}
+                        onSaveSrs={handleSaveSrsWithToast}
+                      />
+                    ) : (
+                      <HighlightableText
+                        sentenceId={`${blank.slotId}-after`}
+                        text={blank.afterKr}
+                        spans={highlightsMap[`${pack.id}::${blank.slotId}-after`] ?? []}
+                        hideHighlights={hideHighlights}
+                        isSpotlight={false}
+                        onChangeSpans={(u) =>
+                          onUpdateHighlights(pack.id, `${blank.slotId}-after`, u)
+                        }
+                        onSaveSrs={handleSaveSrsWithToast}
+                      />
+                    ))}
                 </p>
-                <p
-                  className="mt-1.5 text-xs"
-                  style={{ color: 'var(--exam-muted)' }}
-                >
-                  {blank.vn}
-                </p>
+                {(!submitted || translationMode !== 'off') && (
+                  <p
+                    className={`mt-1.5 text-xs ${
+                      submitted
+                        ? 'rounded-r-lg border-l-2 border-[#4F46E5] bg-indigo-50/60 px-2.5 py-1 text-slate-700 dark:bg-indigo-950/30 dark:text-slate-200'
+                        : ''
+                    }`}
+                    style={!submitted ? { color: 'var(--exam-muted)' } : undefined}
+                  >
+                    {blank.vn}
+                  </p>
+                )}
               </div>
             );
           })}
@@ -540,16 +635,44 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
                 >
                   <strong>Công thức:</strong> {pat.conjugation}
                 </p>
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--exam-border)', backgroundColor: 'var(--exam-bg)' }}>
-                  <span className="kr-text">{pat.examples[0]?.kr}</span>
+                <div
+                  className="mt-2 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                  style={{
+                    borderColor: 'var(--exam-border)',
+                    backgroundColor: 'var(--exam-bg)',
+                  }}
+                >
+                  <span className="kr-text">
+                    {lensActive ? (
+                      <LinguisticLensSentence
+                        sentence={{
+                          id: `${pat.id}-ex0`,
+                          text: pat.examples[0]?.kr || '',
+                        }}
+                        grammarXRayOn={grammarXRayOn}
+                        slashChunkOn={slashChunkOn}
+                        pronunciationOn={pronunciationOn}
+                        onSaveSrs={handleSaveSrsWithToast}
+                      />
+                    ) : (
+                      pat.examples[0]?.kr
+                    )}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => onSpeakText(pat.examples[0]?.kr || pat.pattern, 0.9, pat.id)}
+                    onClick={() =>
+                      onSpeakText(pat.examples[0]?.kr || pat.pattern, 0.9, pat.id)
+                    }
                     className="shrink-0 rounded-md p-1 text-[#4F46E5] hover:bg-indigo-50"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
+                {submitted && translationMode !== 'off' && pat.examples[0]?.vn && (
+                  <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    → {pat.examples[0].vn}
+                  </p>
+                )}
               </div>
             ))}
           </div>
@@ -560,46 +683,22 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
 
   const rightPaneContent = (
     <div className="space-y-5">
-      {/* Submitted Summary + End-of-Unit Vocab Quiz CTA */}
+      {/* 3-Step Mastery Loop after submission */}
       {submitted && (
-        <div
-          className="space-y-3 rounded-2xl border border-indigo-200 p-4"
-          style={{ backgroundColor: 'var(--exam-surface)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-[11px] font-bold tracking-wider text-[#4F46E5] uppercase">
-                Kết quả bài Ngữ pháp
-              </div>
-              <div className="mt-0.5 text-2xl font-extrabold">
-                {correctCount} / {pack.questions.length} câu đúng (
-                {Math.round((correctCount / Math.max(pack.questions.length, 1)) * 100)}
-                %)
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {wrongCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleRetryWrong}
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Làm lại {wrongCount} câu sai
-                </button>
-              )}
-              <button
-                id="btn-open-vocab-quiz-grammar"
-                type="button"
-                onClick={() => setVocabQuizOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#4F46E5] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#4338CA]"
-              >
-                <Target className="h-3.5 w-3.5" />
-                Làm Quiz Từ vựng Chốt bài
-              </button>
-            </div>
-          </div>
-        </div>
+        <UnitMasteryLoopPanel
+          unitNumber={pack.unitNumber}
+          customVocabList={pack.vocabList}
+          correctCount={correctCount}
+          totalQuestions={pack.questions.length}
+          wrongCount={wrongCount}
+          masteredScore={vocabMasteredScore}
+          onRetryWrong={handleRetryWrong}
+          onSaveVocabToSrs={(item) =>
+            handleSaveSrsWithToast(item.kr, item.exampleKr, item.vn)
+          }
+          onSpeakText={onSpeakText}
+          onLaunchVocabQuiz={() => setVocabQuizOpen(true)}
+        />
       )}
 
       {/* Cross-Pane Grammar Chip Bank */}
@@ -836,9 +935,10 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
         <button
           type="button"
           onClick={() => setVocabQuizOpen(true)}
-          className="rounded-full bg-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:bg-[#4338CA]"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:bg-[#4338CA]"
         >
-          Làm Quiz Từ vựng →
+          <Target className="h-3.5 w-3.5" />
+          <span>Làm Quiz Từ vựng →</span>
         </button>
       </div>
     </div>
@@ -856,11 +956,11 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
       <RealExamShell
         badgeTop="K-PEAK"
         badgeBottom="문법 3"
-        headerTitle={`[KYUNGHEE 3] ${pack.code} · ${pack.titleKr}`}
+        headerTitle={`[KYUNGHEE 3+] ${pack.code} · ${pack.titleKr}`}
         remainingSec={displaySec}
         isCountdown={countdownTotal > 0}
-        partLabel={`GRAMMAR ${pack.unitNumber || 'MOCK'}`}
-        bannerInstruction={`Complete the grammar context and answer questions ${firstQ}–${lastQ} · ${pack.titleVn}`}
+        partLabel={`${pack.code} · 문법 3+`}
+        bannerInstruction={`Câu ${firstQ}–${lastQ} · ${pack.titleVn}`}
         examTheme={examTheme}
         onChangeTheme={onChangeTheme}
         fontSizePx={fontSizePx}
@@ -915,7 +1015,7 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
             </div>
           }
           defaultLeftPercent={48}
-          heightOffsetPx={176}
+          heightOffsetPx={148}
         />
 
         <DragOverlay>
@@ -931,6 +1031,8 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
           open={vocabQuizOpen}
           unitNumber={pack.unitNumber}
           unitTitle={pack.titleKr}
+          customVocabList={pack.vocabList}
+          onMastered={onMarkVocabMastered}
           onClose={() => setVocabQuizOpen(false)}
           onAutoAddWrongToSrs={(item: UnitVocabItem) =>
             onSaveSrs(item.kr, item.exampleKr, item.vn)

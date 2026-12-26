@@ -3,7 +3,9 @@ import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Award,
+  Check,
   CheckCircle2,
+  Clock,
   Flame,
   Headphones,
   RotateCcw,
@@ -20,24 +22,33 @@ interface VocabEndQuizProps {
   open: boolean;
   unitNumber: number;
   unitTitle: string;
+  customVocabList?: UnitVocabItem[];
+  onMastered?: (scorePercent: number) => void;
   onClose: () => void;
   onAutoAddWrongToSrs: (item: UnitVocabItem) => void;
   onSpeakText: (text: string, rate?: number, id?: string) => void;
 }
 
-type QuizMode = 'reflex' | 'audio' | 'cloze';
+type QuizMode = 'mixed' | 'reflex' | 'audio' | 'cloze';
 
 export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
   open,
   unitNumber,
   unitTitle,
+  customVocabList,
+  onMastered,
   onClose,
   onAutoAddWrongToSrs,
   onSpeakText,
 }) => {
-  const vocabList = useMemo(() => getVocabForUnit(unitNumber), [unitNumber]);
+  const vocabList = useMemo(() => {
+    if (Array.isArray(customVocabList) && customVocabList.length >= 4) {
+      return customVocabList;
+    }
+    return getVocabForUnit(unitNumber);
+  }, [customVocabList, unitNumber]);
 
-  const [mode, setMode] = useState<QuizMode>('reflex');
+  const [mode, setMode] = useState<QuizMode>('mixed');
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [score, setScore] = useState(0);
@@ -45,9 +56,18 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
   const [maxCombo, setMaxCombo] = useState(0);
   const [wrongItems, setWrongItems] = useState<UnitVocabItem[]>([]);
   const [finished, setFinished] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(15);
+  const [totalSecLeft, setTotalSecLeft] = useState(120); // 2-minute Sprint
 
   const current = vocabList[index] ?? vocabList[0];
+
+  // Determine effective question style for current index
+  const activeStyle: 'reflex' | 'audio' | 'cloze' = useMemo(() => {
+    if (mode !== 'mixed') return mode;
+    const mod = index % 3;
+    if (mod === 0) return 'reflex';
+    if (mod === 1) return 'audio';
+    return 'cloze';
+  }, [mode, index]);
 
   // Reset when opened or mode changes
   useEffect(() => {
@@ -59,33 +79,37 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
     setMaxCombo(0);
     setWrongItems([]);
     setFinished(false);
-    setSecondsLeft(15);
+    setTotalSecLeft(120);
   }, [open, mode, unitNumber]);
 
-  // Reflex countdown timer
+  // 2-minute Sprint countdown timer
   useEffect(() => {
-    if (!open || finished || selected !== null || mode !== 'reflex') return;
+    if (!open || finished) return;
     const t = window.setInterval(() => {
-      setSecondsLeft((s) => (s > 1 ? s - 1 : 0));
+      setTotalSecLeft((s) => (s > 1 ? s - 1 : 0));
     }, 1000);
     return () => window.clearInterval(t);
-  }, [open, finished, selected, mode, index]);
+  }, [open, finished]);
 
-  // Auto-speak in Audio mode
+  // Auto-speak in Audio style
   useEffect(() => {
-    if (open && !finished && mode === 'audio' && current) {
-      onSpeakText(current.kr, 0.9, `vq-${current.id}`);
+    if (open && !finished && activeStyle === 'audio' && current) {
+      onSpeakText(current.kr, 0.9, `vq-${current.id}-${index}`);
     }
-  }, [open, finished, mode, current, onSpeakText]);
+  }, [open, finished, activeStyle, current, index, onSpeakText]);
 
   // Build 4 deterministic options for current word
   const options = useMemo(() => {
     if (!current) return [];
-    const askKorean = mode === 'reflex' && index % 2 === 1;
+    const askKorean = activeStyle === 'reflex' && index % 2 === 1;
     const pool = vocabList.filter((v) => v.id !== current.id);
     const distractors = pool
       .slice()
-      .sort((a, b) => ((a.id.charCodeAt(3) + index) % 7) - ((b.id.charCodeAt(3) + index) % 7))
+      .sort(
+        (a, b) =>
+          ((a.id.charCodeAt(Math.min(2, a.id.length - 1)) + index) % 7) -
+          ((b.id.charCodeAt(Math.min(2, b.id.length - 1)) + index) % 7),
+      )
       .slice(0, 3);
     const items = [current, ...distractors];
     const shift = (index * 3 + 1) % items.length;
@@ -93,15 +117,15 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
 
     return rotated.map((v) => ({
       id: v.id,
-      label: mode === 'reflex' && !askKorean ? v.vn : v.kr,
+      label: activeStyle === 'reflex' && !askKorean ? v.vn : v.kr,
       isCorrect: v.id === current.id,
-      isKr: mode !== 'reflex' || askKorean,
+      isKr: activeStyle !== 'reflex' || askKorean,
     }));
-  }, [current, vocabList, mode, index]);
+  }, [current, vocabList, activeStyle, index]);
 
   if (!open || !current) return null;
 
-  const isVnToKr = mode === 'reflex' && index % 2 === 1;
+  const isVnToKr = activeStyle === 'reflex' && index % 2 === 1;
 
   const handleChoose = (optId: string, isCorrect: boolean) => {
     if (selected !== null) return;
@@ -128,21 +152,25 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
       const pct = Math.round((score / Math.max(vocabList.length, 1)) * 100);
       if (pct >= 80) {
         launchConfetti();
+        onMastered?.(pct);
       }
       return;
     }
     setIndex((i) => i + 1);
     setSelected(null);
-    setSecondsLeft(15);
   };
 
   const maskedExample = current.exampleKr.includes(current.kr)
     ? current.exampleKr.replace(current.kr, ' [ ______ ] ')
     : `${current.exampleKr} → ( ______ )`;
 
+  const finalPct = Math.round((score / Math.max(vocabList.length, 1)) * 100);
+  const mm = String(Math.floor(totalSecLeft / 60)).padStart(2, '0');
+  const ss = String(totalSecLeft % 60).padStart(2, '0');
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       <motion.div
@@ -156,7 +184,7 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-[#4F46E5]">
               <Sparkles className="h-3 w-3" />
-              Quiz Từ vựng Chốt bài ({vocabList.length} từ trọng tâm)
+              Bước 3 · Mini-Quiz Từ vựng Chốt bài ({vocabList.length} từ · Đạt ≥80% mở khóa MASTERED)
             </div>
             <h2 className="kr-text mt-1 text-base font-extrabold text-[#0F172A]">
               {unitTitle}
@@ -171,21 +199,22 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
           </button>
         </div>
 
-        {/* 3 Practice Mode Pills */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F8F9FC] px-6 py-3">
+        {/* Mode Pills + Combo & 2-Min Timer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F7F8FC] px-6 py-3">
           <div className="flex flex-wrap gap-1.5">
             {(
               [
-                { id: 'reflex', label: '1. Trắc nghiệm phản xạ' },
-                { id: 'audio', label: '2. Nghe phát âm chọn từ' },
-                { id: 'cloze', label: '3. Điền câu ngữ cảnh' },
+                { id: 'mixed', label: '⚡ Xoay vòng 3 kiểu' },
+                { id: 'reflex', label: '1. Hàn ↔ Việt' },
+                { id: 'audio', label: '2. Nghe chọn từ' },
+                { id: 'cloze', label: '3. Điền ngữ cảnh' },
               ] as { id: QuizMode; label: string }[]
             ).map((m) => (
               <button
                 key={m.id}
                 type="button"
                 onClick={() => setMode(m.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                   mode === m.id
                     ? 'bg-[#4F46E5] text-white'
                     : 'bg-white text-[#64748B] ring-1 ring-slate-200 hover:text-[#0F172A]'
@@ -201,9 +230,10 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
               <Flame className="h-3.5 w-3.5" />
               Combo x{combo}
             </span>
-            {mode === 'reflex' && !finished && (
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 font-mono text-slate-700">
-                {secondsLeft}s
+            {!finished && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-mono text-slate-700">
+                <Clock className="h-3 w-3" />
+                {mm}:{ss}
               </span>
             )}
           </div>
@@ -216,16 +246,26 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-[#4F46E5]">
                 <Award className="h-7 w-7" />
               </div>
+
+              {finalPct >= 80 && (
+                <div
+                  data-testid="vocab-quiz-mastered-banner"
+                  className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-gradient-to-r from-[#FDE68A] via-[#F59E0B] to-[#D97706] px-4 py-1.5 font-mono text-xs font-black text-[#451A03] shadow-md"
+                >
+                  <Check className="h-4 w-4 stroke-[3]" />
+                  <span>ĐÃ GẮN CON DẤU ✓ MASTERED LÊN BÌA BÀI HỌC!</span>
+                </div>
+              )}
+
               <div>
                 <h3 className="text-2xl font-extrabold text-[#0F172A]">
-                  Hoàn thành: {score} / {vocabList.length} từ (
-                  {Math.round((score / Math.max(vocabList.length, 1)) * 100)}%)
+                  Hoàn thành: {score} / {vocabList.length} từ ({finalPct}%)
                 </h3>
                 <p className="mt-1 text-xs text-[#64748B]">
                   Combo cao nhất: <strong>x{maxCombo}</strong>
                   {wrongItems.length > 0
                     ? ` · Đã tự động lưu ${wrongItems.length} từ làm sai vào Sổ SRS để bạn ôn lại!`
-                    : ' · Tuyệt đối 100%! Bạn đã thuộc trọn bộ từ vựng bài này.'}
+                    : ' · Tuyệt đối 100%! Bạn đã làm chủ trọn bộ từ vựng bài này.'}
                 </p>
               </div>
 
@@ -239,7 +279,7 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                     setCombo(0);
                     setWrongItems([]);
                     setFinished(false);
-                    setSecondsLeft(15);
+                    setTotalSecLeft(120);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#4F46E5] px-5 py-2 text-xs font-semibold text-white hover:bg-[#4338CA]"
                 >
@@ -247,6 +287,7 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                   Luyện lại vòng mới
                 </button>
                 <button
+                  id="btn-close-vocab-quiz"
                   type="button"
                   onClick={onClose}
                   className="rounded-full border border-slate-200 px-5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
@@ -263,17 +304,26 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                   Câu <strong className="text-[#0F172A]">{index + 1}</strong> /{' '}
                   {vocabList.length}
                 </span>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-600">
-                  {current.pos}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {current.phonetic && (
+                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#4F46E5]">
+                      {current.phonetic}
+                    </span>
+                  )}
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-600">
+                    {current.pos}
+                  </span>
+                </div>
               </div>
 
               {/* Prompt Box */}
-              <div className="rounded-2xl border border-slate-200/80 bg-[#F8F9FC] p-6 text-center">
-                {mode === 'reflex' && (
+              <div className="rounded-2xl border border-slate-200/80 bg-[#F7F8FC] p-6 text-center">
+                {activeStyle === 'reflex' && (
                   <>
                     <div className="text-[11px] font-semibold tracking-wider text-[#64748B] uppercase">
-                      {isVnToKr ? 'Chọn từ tiếng Hàn tương ứng' : 'Chọn nghĩa tiếng Việt đúng'}
+                      {isVnToKr
+                        ? 'Chọn từ tiếng Hàn tương ứng'
+                        : 'Chọn nghĩa tiếng Việt đúng'}
                     </div>
                     <div className="kr-text mt-2 text-2xl font-extrabold text-[#0F172A] sm:text-3xl">
                       {isVnToKr ? current.vn : current.kr}
@@ -281,7 +331,9 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                     {!isVnToKr && (
                       <button
                         type="button"
-                        onClick={() => onSpeakText(current.kr, 0.9, `vq-p-${current.id}`)}
+                        onClick={() =>
+                          onSpeakText(current.kr, 0.9, `vq-p-${current.id}`)
+                        }
                         className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#4F46E5] ring-1 ring-slate-200 hover:bg-indigo-50"
                       >
                         <Volume2 className="h-3.5 w-3.5" />
@@ -291,11 +343,13 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                   </>
                 )}
 
-                {mode === 'audio' && (
+                {activeStyle === 'audio' && (
                   <div className="flex flex-col items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => onSpeakText(current.kr, 0.88, `vq-a-${current.id}`)}
+                      onClick={() =>
+                        onSpeakText(current.kr, 0.88, `vq-a-${current.id}`)
+                      }
                       className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#4F46E5] text-white shadow-md transition-transform hover:scale-105 active:scale-95"
                     >
                       <Headphones className="h-7 w-7" />
@@ -306,10 +360,10 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                   </div>
                 )}
 
-                {mode === 'cloze' && (
+                {activeStyle === 'cloze' && (
                   <div className="space-y-2">
                     <div className="text-[11px] font-semibold tracking-wider text-[#64748B] uppercase">
-                      Điền từ phù hợp vào câu ngữ cảnh
+                      Điền từ phù hợp vào câu ngữ cảnh trích từ bài học
                     </div>
                     <p className="kr-text text-base leading-relaxed font-bold text-[#0F172A]">
                       {maskedExample}
@@ -324,7 +378,8 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                 {options.map((opt) => {
                   const chosen = selected === opt.id;
                   const showRight = selected !== null && opt.isCorrect;
-                  const showWrong = selected !== null && chosen && !opt.isCorrect;
+                  const showWrong =
+                    selected !== null && chosen && !opt.isCorrect;
 
                   return (
                     <motion.button
@@ -341,9 +396,15 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
                             : 'border-slate-200 bg-white text-[#0F172A] hover:border-indigo-400 hover:bg-indigo-50/40'
                       }`}
                     >
-                      <span className={opt.isKr ? 'kr-text' : ''}>{opt.label}</span>
-                      {showRight && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
-                      {showWrong && <XCircle className="h-4 w-4 shrink-0 text-rose-600" />}
+                      <span className={opt.isKr ? 'kr-text' : ''}>
+                        {opt.label}
+                      </span>
+                      {showRight && (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                      )}
+                      {showWrong && (
+                        <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                      )}
                     </motion.button>
                   );
                 })}
@@ -351,21 +412,26 @@ export const VocabEndQuiz: React.FC<VocabEndQuizProps> = ({
 
               {/* Feedback & Next */}
               {selected !== null && (
-                <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FC] p-4 sm:flex-row sm:items-center">
+                <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-[#F7F8FC] p-4 sm:flex-row sm:items-center">
                   <div className="text-xs">
                     <div className="kr-text font-bold text-[#0F172A]">
-                      {current.kr} — {current.vn}
+                      {current.kr}
+                      {current.phonetic ? ` ${current.phonetic}` : ''} —{' '}
+                      {current.vn}
                     </div>
                     <div className="kr-text mt-0.5 text-[#64748B]">
                       {current.exampleKr}
                     </div>
                   </div>
                   <button
+                    id="btn-vocab-quiz-next"
                     type="button"
                     onClick={handleNext}
                     className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#4F46E5] px-5 py-2 text-xs font-semibold text-white hover:bg-[#4338CA]"
                   >
-                    {index + 1 >= vocabList.length ? 'Xem tổng kết' : 'Từ tiếp theo'}
+                    {index + 1 >= vocabList.length
+                      ? 'Xem tổng kết'
+                      : 'Từ tiếp theo'}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>

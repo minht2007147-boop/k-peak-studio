@@ -4,11 +4,19 @@
   :root {
     --font-ui: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
     --font-kr: 'Pretendard', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
   html {
     font-family: var(--font-ui);
     scroll-behavior: smooth;
+  }
+
+  code,
+  kbd,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
   }
 }
 
@@ -19,19 +27,22 @@
 }
 
 /* ==========================================================================
-   APP PAGE THEMES: Ivory (default) · Sepia · Slate
+   v6.0 LUXURY EDITORIAL THEMES: Porcelain Ivory (default) · Sepia · Obsidian Dark
    ========================================================================== */
 .app-theme-paper {
-  --app-bg: #f8f9fc;
+  --app-bg: #f7f8fc;
+  --app-bg-image: radial-gradient(720px circle at 8% 0%, rgba(79, 70, 229, 0.055), transparent 65%),
+    radial-gradient(680px circle at 92% 0%, rgba(217, 119, 6, 0.052), transparent 65%);
   --app-card: #ffffff;
-  --app-surface: #f1f5f9;
-  --app-border: #e5e7eb;
+  --app-surface: #f1f4fb;
+  --app-border: rgba(226, 232, 240, 0.85);
   --app-text: #0f172a;
   --app-muted: #64748b;
 }
 
 .app-theme-sepia {
   --app-bg: #f7f3e9;
+  --app-bg-image: radial-gradient(650px circle at 10% 0%, rgba(217, 119, 6, 0.06), transparent 60%);
   --app-card: #fcfaf4;
   --app-surface: #efe9da;
   --app-border: #dfd6c3;
@@ -40,10 +51,12 @@
 }
 
 .app-theme-slate {
-  --app-bg: #16181d;
-  --app-card: #1e2128;
-  --app-surface: #262a33;
-  --app-border: #2e3340;
+  --app-bg: #0b0e17;
+  --app-bg-image: radial-gradient(760px circle at 10% 0%, rgba(79, 70, 229, 0.14), transparent 65%),
+    radial-gradient(680px circle at 90% 0%, rgba(217, 119, 6, 0.08), transparent 65%);
+  --app-card: #131826;
+  --app-surface: #1b2234;
+  --app-border: #252f48;
   --app-text: #f1f5f9;
   --app-muted: #94a3b8;
 }
@@ -68,15 +81,15 @@
   transition: background-color 140ms ease, color 140ms ease;
 }
 
-/* Exam Theme: Paper Real (Authentic IELTS Computer-Delivered Look) */
+/* Exam Theme: Paper Real (Left #F8FAFC | Divider #CBD5E1 | Right #FFFFFF) */
 .exam-theme-paper {
   --exam-bg: #ffffff;
-  --exam-left-bg: #ffffff;
+  --exam-left-bg: #f8fafc;
   --exam-banner-bg: #f2f2ee;
-  --exam-surface: #f8fafc;
-  --exam-border: #e5e7eb;
-  --exam-divider: #d1d5db;
-  --exam-text: #111827;
+  --exam-surface: #f1f5f9;
+  --exam-border: #cbd5e1;
+  --exam-divider: #cbd5e1;
+  --exam-text: #1f2937;
   --exam-muted: #4b5563;
   --hl1-bg: #e9c46a;
   --hl1-text: #111827;

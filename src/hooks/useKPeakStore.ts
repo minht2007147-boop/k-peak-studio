@@ -8,10 +8,12 @@ import {
   setDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { BONUS_READING_PLUS_UNITS } from '../data/bonusReadingPlus';
 import { EXTRA_LISTENING_TESTS } from '../data/extraListeningTests';
 import { EXTRA_READING_TESTS } from '../data/extraReadingTests';
 import { LISTENING_UNITS } from '../data/listeningUnits';
 import { READING_UNITS } from '../data/readingUnits';
+import { TOPIK_READING_SETS } from '../data/topikReadingSets';
 import {
   bulkImportTrackFiles,
   deleteAudioEntry,
@@ -32,6 +34,7 @@ import type {
   AttemptHistoryItem,
   ExamTheme,
   HighlightSpan,
+  MistakeQuestionRecord,
   SrsCard,
   SrsStatus,
   UnitPack,
@@ -43,6 +46,8 @@ import { useLocalStorage } from './useLocalStorage';
 
 const INITIAL_UNITS: UnitPack[] = [
   ...READING_UNITS,
+  ...BONUS_READING_PLUS_UNITS,
+  ...TOPIK_READING_SETS,
   ...EXTRA_READING_TESTS,
   ...LISTENING_UNITS,
   ...EXTRA_LISTENING_TESTS,
@@ -59,6 +64,8 @@ const STORAGE_KEYS = {
   VIP_STATUS: 'kpeak_vip_status_v1',
   EXAM_GOAL: 'kpeak_exam_goal_v1',
   STUDIED_DAYS: 'kpeak_studied_days_v1',
+  VOCAB_MASTERED: 'kpeak_vocab_mastered_v1',
+  MISTAKE_BANK: 'kpeak_mistake_bank_v1',
 };
 
 function highlightDocId(unitId: string, sentenceId: string): string {
@@ -111,6 +118,12 @@ export function useKPeakStore() {
     STORAGE_KEYS.STUDIED_DAYS,
     [getTodayIso()],
   );
+  const [vocabMasteredMap, setVocabMasteredMap] = useLocalStorage<
+    Record<string, number>
+  >(STORAGE_KEYS.VOCAB_MASTERED, {});
+  const [mistakeBank, setMistakeBank] = useLocalStorage<
+    Record<string, MistakeQuestionRecord>
+  >(STORAGE_KEYS.MISTAKE_BANK, {});
 
   // Firebase Auth & Cloud Sync state
   const [user, setUser] = useState<User | null>(null);
@@ -712,7 +725,12 @@ export function useKPeakStore() {
       setHistory((prev) => [full, ...prev].slice(0, 80));
 
       const u = auth.currentUser;
-      if (u) {
+      if (
+        u &&
+        (full.skill === 'reading' ||
+          full.skill === 'listening' ||
+          full.skill === 'grammar')
+      ) {
         setDoc(doc(db, 'users', u.uid, 'history', full.id), {
           ownerId: u.uid,
           id: full.id,
@@ -734,6 +752,67 @@ export function useKPeakStore() {
       }
     },
     [setHistory, markTodayStudied],
+  );
+
+  const markVocabMastered = useCallback(
+    (unitId: string, scorePercent: number) => {
+      setVocabMasteredMap((prev) => ({
+        ...prev,
+        [unitId]: Math.max(prev[unitId] ?? 0, Math.round(scorePercent)),
+      }));
+    },
+    [setVocabMasteredMap],
+  );
+
+  const recordMistakes = useCallback(
+    (
+      items: Omit<MistakeQuestionRecord, 'wrongCount' | 'lastWrongAt'>[],
+    ) => {
+      if (!Array.isArray(items) || items.length === 0) return;
+      const nowIso = new Date().toISOString();
+      setMistakeBank((prev) => {
+        const next = { ...prev };
+        for (const item of items) {
+          if (!item.key || !Array.isArray(item.options) || item.options.length < 2) {
+            continue;
+          }
+          const existing = next[item.key];
+          next[item.key] = {
+            ...item,
+            wrongCount: (existing?.wrongCount ?? 0) + 1,
+            lastWrongAt: nowIso,
+          };
+        }
+        return next;
+      });
+    },
+    [setMistakeBank],
+  );
+
+  const resolveMistakeQuestion = useCallback(
+    (key: string, gotCorrect: boolean) => {
+      setMistakeBank((prev) => {
+        const existing = prev[key];
+        if (!existing) return prev;
+        const next = { ...prev };
+        if (gotCorrect) {
+          const updatedCount = existing.wrongCount - 1;
+          if (updatedCount <= 0) {
+            delete next[key];
+          } else {
+            next[key] = { ...existing, wrongCount: updatedCount };
+          }
+        } else {
+          next[key] = {
+            ...existing,
+            wrongCount: existing.wrongCount + 1,
+            lastWrongAt: new Date().toISOString(),
+          };
+        }
+        return next;
+      });
+    },
+    [setMistakeBank],
   );
 
   const upsertUnitPacks = useCallback(
@@ -773,6 +852,8 @@ export function useKPeakStore() {
     examGoal,
     studiedDays,
     streakCount,
+    vocabMasteredMap,
+    mistakeBank,
     user,
     syncState,
     authMessage,
@@ -780,6 +861,9 @@ export function useKPeakStore() {
     activateVip,
     updateExamGoal,
     toggleStudiedDay,
+    markVocabMastered,
+    recordMistakes,
+    resolveMistakeQuestion,
     handleSignInGoogle,
     handleSignOut,
     setExamTheme,

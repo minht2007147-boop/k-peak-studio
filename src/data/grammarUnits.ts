@@ -1,3 +1,4 @@
+import { CONFUSABLE_GRAMMAR_PACKS } from './confusableGrammarPacks';
 import { EXTRA_GRAMMAR_TESTS } from './extraGrammarTests';
 import { GRAMMAR_EXAM_QUESTIONS, GRAMMAR_PATTERNS } from './grammarData';
 import type { GrammarContextBlank, GrammarQuestion, GrammarUnitPack } from '../types';
@@ -612,6 +613,7 @@ export const GRAMMAR_UNIT_PACKS: GrammarUnitPack[] = [
     };
   }),
   ...EXTRA_GRAMMAR_TESTS,
+  ...CONFUSABLE_GRAMMAR_PACKS,
 ];
 
 export const GRAMMAR_MOCK_PACK: GrammarUnitPack = {
