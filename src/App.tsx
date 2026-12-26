@@ -157,10 +157,9 @@ export function App() {
         progress={store.progressMap[activeUnit.id]}
         examTheme={store.examTheme}
         onChangeTheme={store.setExamTheme}
-        highlightsMap={store.highlightsMap}
-        onUpdateSentenceHighlights={store.setSentenceHighlights}
         onSaveProgress={store.saveUnitProgress}
         onRecordHistory={store.recordHistory}
+        onRecordQuestionTypeStats={store.recordQuestionTypeStats}
         onSaveSrs={(phrase, contextSentence, note) =>
           store.addSrsCard({
             phrase,
@@ -195,10 +194,9 @@ export function App() {
         progress={store.progressMap[activeGrammarPack.id]}
         examTheme={store.examTheme}
         onChangeTheme={store.setExamTheme}
-        highlightsMap={store.highlightsMap}
-        onUpdateHighlights={store.setSentenceHighlights}
         onSaveProgress={store.saveUnitProgress}
         onRecordHistory={store.recordHistory}
+        onRecordQuestionTypeStats={store.recordQuestionTypeStats}
         onSaveSrs={(phrase, contextSentence, note) =>
           store.addSrsCard({
             phrase,
@@ -313,6 +311,7 @@ export function App() {
                 progressMap={store.progressMap}
                 vocabMasteredMap={store.vocabMasteredMap}
                 audioMetaMap={store.audioMetaMap}
+                questionTypeStats={store.questionTypeStats}
                 vipStatus={store.vipStatus}
                 examGoal={store.examGoal}
                 onUpdateExamGoal={store.updateExamGoal}
@@ -375,6 +374,7 @@ export function App() {
                 srsCards={store.srsCards}
                 bookmarkedTracks={store.bookmarkedTracks}
                 history={store.history}
+                questionTypeStats={store.questionTypeStats}
                 onRateSrs={store.rateSrsCard}
                 onDeleteSrs={store.deleteSrsCard}
                 onSpeakText={speech.speakText}

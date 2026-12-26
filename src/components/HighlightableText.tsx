@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
+  Eraser,
   Highlighter,
   StickyNote,
   Trash2,
@@ -24,6 +25,7 @@ interface HighlightableTextProps {
   isSpotlight: boolean;
   onChangeSpans: (updater: (prev: HighlightSpan[]) => HighlightSpan[]) => void;
   onSaveSrs: (phrase: string, contextSentence: string, note?: string) => void;
+  onClearAllHighlights?: () => void;
   sentenceRef?: (el: HTMLSpanElement | null) => void;
 }
 
@@ -45,6 +47,7 @@ export const HighlightableText: React.FC<HighlightableTextProps> = ({
   isSpotlight,
   onChangeSpans,
   onSaveSrs,
+  onClearAllHighlights,
   sentenceRef,
 }) => {
   const containerRef = useRef<HTMLSpanElement | null>(null);
@@ -259,6 +262,20 @@ export const HighlightableText: React.FC<HighlightableTextProps> = ({
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Xóa highlight</span>
               </button>
+              {menu.existingSpanId && onClearAllHighlights && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearAllHighlights();
+                    clearSelection();
+                    setMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-semibold text-rose-600 transition-colors hover:bg-rose-50"
+                >
+                  <Eraser className="h-3.5 w-3.5" />
+                  <span>Xóa tất cả</span>
+                </button>
+              )}
             </div>
           ) : (
             <form onSubmit={doSaveNote} className="w-60 space-y-2 p-1.5">

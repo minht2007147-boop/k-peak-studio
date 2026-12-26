@@ -37,6 +37,7 @@ interface ListeningPlayerProps {
   ) => void;
   onStopSpeech: () => void;
   speakingId: string | null;
+  onPlayingChange?: (playing: boolean) => void;
   playerHandleRef: React.MutableRefObject<ListeningPlayerHandle | null>;
 }
 
@@ -64,6 +65,7 @@ export const ListeningPlayer: React.FC<ListeningPlayerProps> = ({
   onSpeakSequence,
   onStopSpeech,
   speakingId,
+  onPlayingChange,
   playerHandleRef,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -77,6 +79,10 @@ export const ListeningPlayer: React.FC<ListeningPlayerProps> = ({
   const [speed, setSpeed] = useState(1.0);
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
+
+  useEffect(() => {
+    onPlayingChange?.(isPlaying || Boolean(speakingId));
+  }, [isPlaying, speakingId, onPlayingChange]);
 
   const loadResolved = useCallback(async () => {
     const src = await resolveAudioSource({

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
   Calendar,
@@ -15,17 +15,24 @@ import {
   Play,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Star,
+  X,
   Zap,
 } from 'lucide-react';
 import { GRAMMAR_MOCK_PACK, GRAMMAR_UNIT_PACKS } from '../data/grammarUnits';
 import { SPEAKING_UNIT_PACKS } from '../data/speakingUnits';
 import type { StoredAudioMeta } from '../engines/audioIndexedDB';
+import {
+  ALL_AXIS3_QUESTION_TYPES,
+  isWeakQuestionType,
+} from '../engines/gradeConverter';
 import type {
   AttemptHistoryItem,
   ExamTheme,
   GrammarUnitPack,
+  QuestionTypeStat,
   SpeakingUnitPack,
   SrsCard,
   UnitPack,
@@ -49,6 +56,7 @@ interface UnitLibraryProps {
   progressMap: Record<string, UnitProgress>;
   vocabMasteredMap: Record<string, number>;
   audioMetaMap: Record<string, StoredAudioMeta>;
+  questionTypeStats: Record<string, QuestionTypeStat>;
   vipStatus: VipStatus;
   examGoal: { date: string; label: string };
   onUpdateExamGoal: (date: string, label: string) => void;
@@ -70,21 +78,22 @@ interface UnitLibraryProps {
   onJumpToTracks: () => void;
 }
 
+type FormatFilter = 'all' | 'mock' | 'textbook' | 'extended_topik' | 'mp3';
 type StatusFilter =
   | 'all'
+  | 'free'
+  | 'vip'
   | 'not_started'
   | 'in_progress'
-  | 'mastered'
-  | 'completed'
-  | 'free'
-  | 'vip';
+  | 'mastered';
 type ScopePill =
   | 'all'
+  | 'mock'
   | '1-5'
   | '6-10'
   | 'bonus'
-  | 'topik'
   | 'confusable'
+  | 'topik'
   | 'tracks';
 type SkillPill =
   | 'all'
@@ -92,16 +101,7 @@ type SkillPill =
   | 'listening'
   | 'grammar'
   | 'speaking'
-  | 'mock';
-
-const QUESTION_TYPE_CHIPS = [
-  'Kéo thả Tiêu đề',
-  'Điền chỗ trống (㉠/㉡)',
-  'Đúng/Sai (O/X)',
-  'Hội thoại',
-  'Ma trận',
-  'Sơ đồ / Bảng',
-] as const;
+  | 'srs';
 
 interface CatalogCardItem {
   id: string;
@@ -153,13 +153,16 @@ function deriveUnitTags(unit: UnitPack): string[] {
   if (qs.some((q) => q?.type === 'diagram_label' || q?.type === 'summary_drag')) {
     tags.add('Sơ đồ / Bảng');
   }
+  if (qs.some((q) => q?.type === 'mcq')) {
+    tags.add('Chọn ý chính');
+  }
   if (unit?.skill === 'listening') {
-    tags.add('Hội thoại');
+    tags.add('Hoàn thành hội thoại');
     if (Array.isArray(unit?.noteSlots) && unit.noteSlots.length > 0) {
       tags.add('Sơ đồ / Bảng');
     }
   }
-  if (tags.size === 0) tags.add('Trắc nghiệm');
+  if (tags.size === 0) tags.add('Chọn ý chính');
   return Array.from(tags);
 }
 
@@ -179,6 +182,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
   progressMap,
   vocabMasteredMap,
   audioMetaMap,
+  questionTypeStats,
   vipStatus,
   examGoal,
   onUpdateExamGoal,
@@ -195,13 +199,16 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
   onOpenPocketSprint,
   onOpenSmartMistakeExam,
   onOpenIrregularDrill,
+  onJumpToSrs,
   onJumpToTracks,
 }) => {
   const [query, setQuery] = useState('');
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [scopePill, setScopePill] = useState<ScopePill>('all');
   const [skillPill, setSkillPill] = useState<SkillPill>('all');
   const [selectedQTypes, setSelectedQTypes] = useState<string[]>([]);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [editingGoal, setEditingGoal] = useState(false);
   const [draftDate, setDraftDate] = useState(examGoal.date);
@@ -491,7 +498,11 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         description: `${gp.titleVn} · Phòng thi 2 cột kéo được · Điền ô trống [ ㉠ ] [ ㉡ ]`,
         estimatedMinutes: gp.estimatedMinutes ?? 15,
         questionCount: totalQ,
-        questionTags: ['Điền chỗ trống (㉠/㉡)', 'Hội thoại'],
+        questionTags: [
+          'Điền chỗ trống (㉠/㉡)',
+          'Hoàn thành hội thoại',
+          'Tìm lỗi sai Ngữ pháp',
+        ],
         structureNotes: [
           gp.isConfusablePack
             ? 'Bộ chuyên sâu bóc tách các cặp ngữ pháp hay bẫy nhất'
@@ -531,7 +542,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         description: `${sp.titleVn} · Phỏng vấn ngắn · Cue Card 01:00/02:00 + Ghi âm trực tiếp · Thảo luận`,
         estimatedMinutes: sp.estimatedMinutes,
         questionCount: totalTasks,
-        questionTags: ['Hội thoại', 'Cue Card', 'Ghi âm'],
+        questionTags: ['Hoàn thành hội thoại', 'Cue Card', 'Ghi âm'],
         structureNotes: [
           `Phần 1: ${sp.part1.length} câu hỏi phỏng vấn ngắn + giọng mẫu ko-KR`,
           'Phần 2: Cue Card (01:00 chuẩn bị · 02:00 nói + MediaRecorder)',
@@ -633,22 +644,44 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
   const filteredCards = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allCatalogCards.filter((card) => {
-      // Skill pill
-      if (effectiveSkill === 'mock') {
-        if (!card.isMock) return false;
-      } else if (effectiveSkill !== 'all' && card.skill !== effectiveSkill) {
+      // Format dropdown
+      if (formatFilter === 'mock' && !card.isMock) return false;
+      if (formatFilter === 'textbook') {
+        if (
+          card.isMock ||
+          card.isBonusPlus ||
+          card.isTopikSim ||
+          card.isConfusablePack ||
+          card.unitNumber < 1 ||
+          card.unitNumber > 10
+        ) {
+          return false;
+        }
+      }
+      if (formatFilter === 'extended_topik') {
+        const isExt =
+          Boolean(card.isBonusPlus) ||
+          Boolean(card.isTopikSim) ||
+          Boolean(card.isConfusablePack) ||
+          (!card.isMock && card.unitNumber >= 11);
+        if (!isExt) return false;
+      }
+      if (formatFilter === 'mp3' && card.skill !== 'listening') return false;
+
+      // Skill pill (Axis 2)
+      if (effectiveSkill !== 'all' && effectiveSkill !== 'srs' && card.skill !== effectiveSkill) {
         return false;
       }
 
-      // Status filter
+      // Status dropdown
       if (statusFilter === 'not_started' && card.status !== 'not_started') return false;
       if (statusFilter === 'in_progress' && card.status !== 'in_progress') return false;
       if (statusFilter === 'mastered' && !card.isMastered) return false;
-      if (statusFilter === 'completed' && card.status !== 'completed') return false;
       if (statusFilter === 'free' && !card.isFreeUnit) return false;
       if (statusFilter === 'vip' && card.isFreeUnit) return false;
 
-      // Scope / Source pill
+      // Scope / Source pill (Axis 1)
+      if (scopePill === 'mock' && !card.isMock) return false;
       if (scopePill === '1-5') {
         if (
           card.isMock ||
@@ -685,7 +718,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
       if (scopePill === 'topik' && !card.isTopikSim) return false;
       if (scopePill === 'confusable' && !card.isConfusablePack) return false;
 
-      // Question Type chips (OR match)
+      // Question Type chips (Axis 3, OR match)
       if (selectedQTypes.length > 0) {
         const hasMatch = selectedQTypes.some((qt) => card.questionTags.includes(qt));
         if (!hasMatch) return false;
@@ -702,12 +735,22 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
     });
   }, [
     allCatalogCards,
+    formatFilter,
     effectiveSkill,
     statusFilter,
     scopePill,
     selectedQTypes,
     query,
   ]);
+
+  const hasActiveFilters = Boolean(
+    query.trim() ||
+      formatFilter !== 'all' ||
+      statusFilter !== 'all' ||
+      scopePill !== 'all' ||
+      skillPill !== 'all' ||
+      selectedQTypes.length > 0,
+  );
 
   const toggleQType = (chip: string) => {
     setSelectedQTypes((prev) =>
@@ -717,6 +760,7 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
 
   const resetAllFilters = () => {
     setQuery('');
+    setFormatFilter('all');
     setStatusFilter('all');
     setScopePill('all');
     setSkillPill('all');
@@ -934,242 +978,400 @@ export const UnitLibrary: React.FC<UnitLibraryProps> = ({
         </div>
       </section>
 
-      {/* 2-COLUMN CATALOG BODY (Left Sticky Sidebar 268px + Right 3-Column Holographic Cover Grid) */}
+      {/* MOBILE (< lg) 3-AXIS FILTER DRAWER TRIGGER */}
+      <div className="flex items-center justify-between lg:hidden">
+        <button
+          id="btn-mobile-filter-drawer"
+          type="button"
+          onClick={() => setMobileFilterOpen(true)}
+          className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-xs transition-colors ${
+            isSlate
+              ? 'border-[#252F48] bg-[#131826] text-white'
+              : 'border-slate-200 bg-white text-[#0F172A]'
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5 text-[#4F46E5]" />
+          <span>
+            Bộ lọc 3 trục ({filteredCards.length}/{allCatalogCards.length})
+          </span>
+          {hasActiveFilters && (
+            <span className="h-2 w-2 rounded-full bg-[#4F46E5]" />
+          )}
+        </button>
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={resetAllFilters}
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#4F46E5] hover:bg-indigo-50"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Đặt lại
+          </button>
+        )}
+      </div>
+
+      {/* 2-COLUMN CATALOG BODY (Left Sticky Sidebar 300px + Right 3-Column Holographic Cover Grid) */}
       <section
         id="exam-catalog-body"
         aria-label="Kho đề thi Kyunghee 3"
-        className="flex flex-col items-start gap-6 lg:flex-row"
+        className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[300px_1fr]"
       >
-        {/* LEFT STICKY FILTER SIDEBAR (268px) */}
-        <aside
-          id="catalog-filter-sidebar"
-          className={`w-full shrink-0 space-y-4 rounded-2xl border p-4 lg:sticky lg:top-20 lg:w-[268px] ${surfaceCard}`}
-        >
-          {/* Brand Header */}
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-[#252F48]">
-            <KPeakKoreanLogo compact isDark={isSlate} />
-            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-[10.5px] font-extrabold text-[#4F46E5] dark:bg-indigo-950 dark:text-indigo-200">
-              {filteredCards.length} đề
-            </span>
-          </div>
-
-          {/* Search Input */}
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              id="sidebar-search-input"
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm bài, 1과+, TOPIK..."
-              className={`w-full rounded-xl border py-2 pr-14 pl-8 text-xs focus:border-[#4F46E5] focus:outline-none ${
-                isSlate
-                  ? 'border-[#252F48] bg-[#0B0E17] text-white placeholder:text-slate-500'
-                  : 'border-slate-200 bg-[#F7F8FC] text-slate-900 placeholder:text-slate-400'
-              }`}
-            />
-            <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded bg-white px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 ring-1 ring-slate-200">
-              Ctrl K
-            </kbd>
-          </div>
-
-          {/* Pill Group: Kỹ năng */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
-              Kỹ năng
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'Tất cả' },
-                  { id: 'reading', label: '📖 Đọc 3+' },
-                  { id: 'listening', label: '🎧 Nghe 3' },
-                  { id: 'grammar', label: '📐 Ngữ pháp 3+' },
-                  { id: 'speaking', label: '🎙️ Nói 3' },
-                  { id: 'mock', label: '🏆 Đề Tổng hợp' },
-                ] as { id: SkillPill; label: string }[]
-              ).map((pill) => {
-                const active = effectiveSkill === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    id={`sidebar-skill-${pill.id}`}
-                    type="button"
-                    onClick={() => setSkillPill(pill.id)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-[#4F46E5] text-white'
-                        : isSlate
-                          ? 'bg-[#1B2234] text-slate-300 hover:bg-[#252F48]'
-                          : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-[#4F46E5]'
-                    }`}
+        {/* SHARED SIDEBAR FILTER CONTENT HELPER */}
+        {(() => {
+          const renderFilterSidebarContent = (isDrawer: boolean) => (
+            <div className="space-y-4">
+              {/* Header: Logo 경희3 + Kho đề thi + Bộ lọc thông minh 3 trục + {filtered}/{total} */}
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-[#252F48]">
+                <div className="flex items-center gap-2.5">
+                  <KPeakKoreanLogo compact isDark={isSlate} />
+                  <div className="min-w-0">
+                    <h2
+                      className={`text-sm leading-tight font-extrabold ${
+                        isSlate ? 'text-white' : 'text-[#0F172A]'
+                      }`}
+                    >
+                      Kho đề thi
+                    </h2>
+                    <p className="text-[10.5px] font-medium text-[#64748B]">
+                      Bộ lọc thông minh 3 trục
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    data-testid="sidebar-filtered-counter"
+                    className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#4F46E5] dark:bg-indigo-950 dark:text-indigo-200"
                   >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                    {filteredCards.length}/{allCatalogCards.length}
+                  </span>
+                  {isDrawer && (
+                    <button
+                      type="button"
+                      onClick={() => setMobileFilterOpen(false)}
+                      aria-label="Đóng bộ lọc"
+                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
 
-          {/* Pill Group: Nguồn / Phạm vi */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
-              Nguồn / Phạm vi
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'Tất cả' },
-                  { id: '1-5', label: '1과–5과' },
-                  { id: '6-10', label: '6과–10과' },
-                  { id: 'bonus', label: 'Đọc mở rộng Bonus' },
-                  { id: 'topik', label: 'TOPIK II' },
-                  { id: 'confusable', label: 'Cặp ngữ pháp dễ nhầm' },
-                  { id: 'tracks', label: '160 Track MP3' },
-                ] as { id: ScopePill; label: string }[]
-              ).map((pill) => {
-                const active = scopePill === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    id={`sidebar-scope-${pill.id}`}
-                    type="button"
-                    onClick={() => {
-                      if (pill.id === 'tracks') {
-                        onJumpToTracks();
-                      } else {
-                        setScopePill(pill.id);
-                      }
+              {/* Search Input */}
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  id={isDrawer ? 'mobile-sidebar-search-input' : 'sidebar-search-input'}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Tìm tên bài, 1과–10과, ngữ pháp, Track..."
+                  className={`w-full rounded-xl border py-2 pr-14 pl-8 text-xs focus:border-[#4F46E5] focus:outline-none ${
+                    isSlate
+                      ? 'border-[#252F48] bg-[#0B0E17] text-white placeholder:text-slate-500'
+                      : 'border-slate-200 bg-[#F7F8FC] text-slate-900 placeholder:text-slate-400'
+                  }`}
+                />
+                <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded bg-white px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 ring-1 ring-slate-200">
+                  Ctrl K
+                </kbd>
+              </div>
+
+              {/* 2 Side-by-Side Dropdowns: ĐỊNH DẠNG & TRẠNG THÁI */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
+                    ĐỊNH DẠNG
+                  </span>
+                  <select
+                    id={isDrawer ? 'mobile-filter-format' : 'sidebar-filter-format'}
+                    value={formatFilter}
+                    onChange={(e) => {
+                      const val = e.target.value as FormatFilter;
+                      setFormatFilter(val);
                     }}
-                    className={`kr-text rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-[#4F46E5] text-white'
-                        : isSlate
-                          ? 'bg-[#1B2234] text-slate-300 hover:bg-[#252F48]'
-                          : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-[#4F46E5]'
+                    className={`w-full rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold focus:border-[#4F46E5] focus:outline-none ${
+                      isSlate
+                        ? 'border-[#252F48] bg-[#0B0E17] text-slate-100'
+                        : 'border-slate-200 bg-white text-slate-700'
                     }`}
                   >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                    <option value="all">Tất cả</option>
+                    <option value="mock">Đề thi chuẩn (Full)</option>
+                    <option value="textbook">Bài theo sách (1과–10과)</option>
+                    <option value="extended_topik">Đọc mở rộng / TOPIK II</option>
+                    <option value="mp3">Full Audio 160 Tracks</option>
+                  </select>
+                </label>
 
-          {/* Pill Group: Trạng thái */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
-              Trạng thái
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'Tất cả' },
-                  { id: 'not_started', label: 'Chưa làm' },
-                  { id: 'in_progress', label: 'Đang làm' },
-                  { id: 'mastered', label: '✓ Mastered' },
-                  { id: 'free', label: 'Miễn phí' },
-                  { id: 'vip', label: 'VIP' },
-                ] as { id: StatusFilter; label: string }[]
-              ).map((st) => {
-                const active = statusFilter === st.id;
-                return (
+                <label className="block space-y-1">
+                  <span className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
+                    TRẠNG THÁI
+                  </span>
+                  <select
+                    id={isDrawer ? 'mobile-filter-status' : 'sidebar-filter-status'}
+                    value={statusFilter}
+                    onChange={(e) =>
+                      setStatusFilter(e.target.value as StatusFilter)
+                    }
+                    className={`w-full rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold focus:border-[#4F46E5] focus:outline-none ${
+                      isSlate
+                        ? 'border-[#252F48] bg-[#0B0E17] text-slate-100'
+                        : 'border-slate-200 bg-white text-slate-700'
+                    }`}
+                  >
+                    <option value="all">Tất cả</option>
+                    <option value="free">Miễn phí</option>
+                    <option value="vip">VIP</option>
+                    <option value="not_started">Chưa làm</option>
+                    <option value="in_progress">Đang làm dở</option>
+                    <option value="mastered">✓ Mastered</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* TRỤC 1 — BỘ ĐỀ / PHẠM VI (Active: Royal Indigo #4F46E5) */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
+                  Trục 1 · BỘ ĐỀ / PHẠM VI
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'Tất cả' },
+                      { id: 'mock', label: 'Đề Tổng hợp (Mock)' },
+                      { id: '1-5', label: 'Bài 1–5 (1과–5과)' },
+                      { id: '6-10', label: 'Bài 6–10 (6과–10과)' },
+                      { id: 'bonus', label: 'Đọc mở rộng Bonus' },
+                      { id: 'confusable', label: 'Cặp ngữ pháp dễ nhầm' },
+                      { id: 'topik', label: 'TOPIK II' },
+                      { id: 'tracks', label: 'Kho 160 Track MP3' },
+                    ] as { id: ScopePill; label: string }[]
+                  ).map((pill) => {
+                    const active = scopePill === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        id={isDrawer ? undefined : `sidebar-scope-${pill.id}`}
+                        type="button"
+                        onClick={() => {
+                          if (pill.id === 'tracks') {
+                            setMobileFilterOpen(false);
+                            onJumpToTracks();
+                          } else {
+                            setScopePill(pill.id);
+                          }
+                        }}
+                        className={`kr-text rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'bg-[#4F46E5] text-white shadow-xs'
+                            : isSlate
+                              ? 'bg-[#1B2234] text-slate-300 hover:bg-[#252F48]'
+                              : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-[#4F46E5]'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* TRỤC 2 — KỸ NĂNG (Active: Deep Navy + Warm Gold in Light / Indigo in Dark) */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
+                  Trục 2 · KỸ NĂNG
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'Tất cả phần' },
+                      { id: 'reading', label: '📖 Đọc 3' },
+                      { id: 'listening', label: '🎧 Nghe 3' },
+                      { id: 'grammar', label: '📐 Ngữ pháp 3' },
+                      { id: 'speaking', label: '🎙️ Nói 3' },
+                      { id: 'srs', label: '🗂️ Từ vựng SRS' },
+                    ] as { id: SkillPill; label: string }[]
+                  ).map((pill) => {
+                    const active = effectiveSkill === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        id={isDrawer ? undefined : `sidebar-skill-${pill.id}`}
+                        type="button"
+                        onClick={() => {
+                          if (pill.id === 'srs') {
+                            setMobileFilterOpen(false);
+                            onJumpToSrs();
+                          } else {
+                            setSkillPill(pill.id);
+                          }
+                        }}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? isSlate
+                              ? 'bg-[#6366F1] text-white shadow-xs'
+                              : 'bg-[#1E1B4B] text-[#FDE68A] shadow-xs'
+                            : isSlate
+                              ? 'bg-[#1B2234] text-slate-300 hover:bg-[#252F48]'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* TRỤC 3 — DẠNG CÂU HỎI (With Auto Orange Weakness Dot) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
+                    Trục 3 · DẠNG CÂU HỎI
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-orange-600">
+                    <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                    Nên luyện thêm
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_AXIS3_QUESTION_TYPES.map((chip) => {
+                    const active = selectedQTypes.includes(chip);
+                    const weak = isWeakQuestionType(questionTypeStats, chip);
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => toggleQType(chip)}
+                        title={
+                          weak
+                            ? 'Tỷ lệ đúng lịch sử < 65% — Nên luyện thêm dạng bài này'
+                            : undefined
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                          active
+                            ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5] dark:bg-indigo-950/60 dark:text-indigo-200'
+                            : weak
+                              ? isSlate
+                                ? 'border-orange-500/40 bg-orange-950/20 text-orange-200 hover:border-orange-400'
+                                : 'border-orange-200 bg-orange-50/70 text-orange-800 hover:border-orange-300'
+                              : isSlate
+                                ? 'border-[#252F48] bg-[#0B0E17] text-slate-300 hover:text-white'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'
+                        }`}
+                      >
+                        {weak && (
+                          <span
+                            data-testid={`weak-dot-${chip}`}
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500"
+                          />
+                        )}
+                        <span>{chip}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Quick Tools */}
+              <div className="space-y-2 pt-1">
+                <button
+                  id={isDrawer ? undefined : 'btn-sidebar-irregular-drill'}
+                  type="button"
+                  onClick={() => {
+                    setMobileFilterOpen(false);
+                    onOpenIrregularDrill();
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#F59E0B] to-[#D97706] py-2 text-[11px] font-black text-[#451A03] shadow-2xs transition-all hover:brightness-105"
+                >
+                  <Zap className="h-3.5 w-3.5 fill-current" />
+                  Phản xạ Chia Bất Quy Tắc
+                </button>
+
+                <button
+                  id={isDrawer ? undefined : 'btn-section-import-mp3'}
+                  type="button"
+                  onClick={() => {
+                    setMobileFilterOpen(false);
+                    onOpenImportStudio();
+                  }}
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-[11px] font-bold transition-colors ${
+                    isSlate
+                      ? 'border-[#252F48] bg-[#0B0E17] text-indigo-300 hover:border-indigo-400'
+                      : 'border-indigo-200 bg-indigo-50/70 text-[#4F46E5] hover:bg-indigo-100/80'
+                  }`}
+                >
+                  <FolderUp className="h-3.5 w-3.5" />
+                  + Nạp Đề JSON / 160 MP3
+                </button>
+              </div>
+
+              {/* Conditional Full-Width Reset Button */}
+              {hasActiveFilters && (
+                <div className="border-t border-slate-100 pt-3 dark:border-[#252F48]">
                   <button
-                    key={st.id}
-                    id={`sidebar-status-${st.id}`}
+                    id={isDrawer ? 'mobile-btn-reset-sidebar-filters' : 'btn-reset-sidebar-filters'}
                     type="button"
-                    onClick={() => setStatusFilter(st.id)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? st.id === 'mastered'
-                          ? 'bg-amber-500 text-white'
-                          : 'bg-[#4F46E5] text-white'
-                        : isSlate
-                          ? 'bg-[#1B2234] text-slate-300 hover:bg-[#252F48]'
-                          : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-[#4F46E5]'
+                    onClick={resetAllFilters}
+                    className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition-colors ${
+                      isSlate
+                        ? 'border-rose-500/30 bg-rose-950/30 text-rose-300 hover:bg-rose-950/50'
+                        : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
                     }`}
                   >
-                    {st.label}
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    ↺ Đặt lại tất cả bộ lọc
                   </button>
-                );
-              })}
+                </div>
+              )}
             </div>
-          </div>
+          );
 
-          {/* Chip Group: Dạng câu hỏi */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
-              Dạng câu hỏi
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {QUESTION_TYPE_CHIPS.map((chip) => {
-                const active = selectedQTypes.includes(chip);
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => toggleQType(chip)}
-                    className={`rounded-lg border px-2 py-1 text-[10px] font-semibold transition-colors ${
-                      active
-                        ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5]'
-                        : isSlate
-                          ? 'border-[#252F48] bg-[#0B0E17] text-slate-400 hover:text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'
-                    }`}
-                  >
-                    {chip}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          return (
+            <>
+              {/* DESKTOP STICKY LEFT SIDEBAR (300px) */}
+              <aside
+                id="catalog-filter-sidebar"
+                className={`hidden rounded-2xl border p-4 lg:sticky lg:top-20 lg:block ${surfaceCard}`}
+              >
+                {renderFilterSidebarContent(false)}
+              </aside>
 
-          {/* Quick Tools */}
-          <div className="space-y-2 pt-1">
-            <button
-              id="btn-sidebar-irregular-drill"
-              type="button"
-              onClick={onOpenIrregularDrill}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#F59E0B] to-[#D97706] py-2 text-[11px] font-black text-[#451A03] shadow-2xs transition-all hover:brightness-105"
-            >
-              <Zap className="h-3.5 w-3.5 fill-current" />
-              Phản xạ Chia Bất Quy Tắc
-            </button>
-
-            <button
-              id="btn-section-import-mp3"
-              type="button"
-              onClick={onOpenImportStudio}
-              className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-[11px] font-bold transition-colors ${
-                isSlate
-                  ? 'border-[#252F48] bg-[#0B0E17] text-indigo-300 hover:border-indigo-400'
-                  : 'border-indigo-200 bg-indigo-50/70 text-[#4F46E5] hover:bg-indigo-100/80'
-              }`}
-            >
-              <FolderUp className="h-3.5 w-3.5" />
-              + Nạp Đề JSON / 160 MP3
-            </button>
-          </div>
-
-          {/* Sidebar Footer */}
-          <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] dark:border-[#252F48]">
-            <span className="font-medium text-[#64748B]">
-              Hiển thị <strong className="text-[#4F46E5]">{filteredCards.length}</strong> đề thi
-            </span>
-            <button
-              id="btn-reset-sidebar-filters"
-              type="button"
-              onClick={resetAllFilters}
-              className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-[#4F46E5]"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Đặt lại
-            </button>
-          </div>
-        </aside>
+              {/* MOBILE SLIDE-OVER FILTER DRAWER */}
+              <AnimatePresence>
+                {mobileFilterOpen && (
+                  <div className="fixed inset-0 z-50 lg:hidden">
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      onClick={() => setMobileFilterOpen(false)}
+                      className="absolute inset-0 bg-slate-900/50 backdrop-blur-xs"
+                    />
+                    <motion.aside
+                      initial={{ x: '-100%' }}
+                      animate={{ x: 0 }}
+                      exit={{ x: '-100%' }}
+                      transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+                      className={`relative h-full w-[310px] max-w-[88vw] overflow-y-auto border-r p-4 shadow-2xl ${
+                        isSlate
+                          ? 'border-[#252F48] bg-[#131826]'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      {renderFilterSidebarContent(true)}
+                    </motion.aside>
+                  </div>
+                )}
+              </AnimatePresence>
+            </>
+          );
+        })()}
 
         {/* RIGHT 3-COLUMN HOLOGRAPHIC SPARKLE COVER CARD GRID */}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0">
           {filteredCards.length === 0 ? (
             <div className={`rounded-2xl border p-12 text-center ${surfaceCard}`}>
               <p

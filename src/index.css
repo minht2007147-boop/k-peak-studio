@@ -91,8 +91,8 @@
   --exam-divider: #cbd5e1;
   --exam-text: #1f2937;
   --exam-muted: #4b5563;
-  --hl1-bg: #e9c46a;
-  --hl1-text: #111827;
+  --hl1-bg: #d4a373;
+  --hl1-text: #1c1917;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
@@ -105,8 +105,8 @@
   --exam-border: #ddd2bc;
   --exam-text: #2c241b;
   --exam-muted: #6b5b49;
-  --hl1-bg: #e9c46a;
-  --hl1-text: #1f2937;
+  --hl1-bg: #d4a373;
+  --hl1-text: #1c1917;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;
 }
@@ -119,7 +119,7 @@
   --exam-border: #334155;
   --exam-text: #e2e8f0;
   --exam-muted: #94a3b8;
-  --hl1-bg: rgba(233, 196, 106, 0.38);
+  --hl1-bg: #926239;
   --hl1-text: #fef3c7;
   --hl2-bg: #be185d;
   --hl2-text: #ffffff;

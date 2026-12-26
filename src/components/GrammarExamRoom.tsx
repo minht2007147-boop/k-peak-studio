@@ -13,6 +13,7 @@ import {
 } from '@dnd-kit/core';
 import { motion } from 'framer-motion';
 import {
+  Ban,
   BookOpen,
   CheckCircle2,
   GripVertical,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 import { launchConfetti } from '../engines/confetti';
 import { buildFourLayerExplanation } from '../engines/explanationEnricher';
+import { classifyGrammarQuestionTag } from '../engines/gradeConverter';
 import type {
   ExamTheme,
   GrammarUnitPack,
@@ -43,6 +45,7 @@ import {
 } from './PostSubmitLinguisticView';
 import { RealExamShell } from './RealExamShell';
 import { ResizableSplitPane } from './ResizableSplitPane';
+import { StoryCardModal } from './StoryCardModal';
 import { UnitMasteryLoopPanel } from './UnitMasteryLoopPanel';
 import { VocabEndQuiz } from './VocabEndQuiz';
 
@@ -51,12 +54,6 @@ interface GrammarExamRoomProps {
   progress?: UnitProgress;
   examTheme: ExamTheme;
   onChangeTheme: (theme: ExamTheme) => void;
-  highlightsMap: Record<string, HighlightSpan[]>;
-  onUpdateHighlights: (
-    unitId: string,
-    scopeId: string,
-    updater: (prev: HighlightSpan[]) => HighlightSpan[],
-  ) => void;
   onSaveProgress: (
     unitId: string,
     updater: (prev: UnitProgress) => UnitProgress,
@@ -76,6 +73,9 @@ interface GrammarExamRoomProps {
   onMarkVocabMastered?: (scorePercent: number) => void;
   onRecordMistakes?: (
     items: Omit<MistakeQuestionRecord, 'wrongCount' | 'lastWrongAt'>[],
+  ) => void;
+  onRecordQuestionTypeStats?: (
+    entries: { tag: string; isCorrect: boolean }[],
   ) => void;
   onExit: () => void;
 }
@@ -186,8 +186,6 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
   progress,
   examTheme,
   onChangeTheme,
-  highlightsMap,
-  onUpdateHighlights,
   onSaveProgress,
   onRecordHistory,
   onSaveSrs,
@@ -195,8 +193,48 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
   vocabMasteredScore = 0,
   onMarkVocabMastered,
   onRecordMistakes,
+  onRecordQuestionTypeStats,
   onExit,
 }) => {
+  // Strictly Session-Only In-Memory RAM Highlights & Eliminations
+  const [highlightsMap, setSessionHighlights] = useState<
+    Record<string, HighlightSpan[]>
+  >({});
+  const [eliminatedMap, setEliminatedMap] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [storyCardOpen, setStoryCardOpen] = useState(false);
+
+  useEffect(() => {
+    setSessionHighlights({});
+    setEliminatedMap({});
+  }, [pack.id]);
+
+  const onUpdateHighlights = (
+    unitId: string,
+    scopeId: string,
+    updater: (prev: HighlightSpan[]) => HighlightSpan[],
+  ) => {
+    const key = `${unitId}::${scopeId}`;
+    setSessionHighlights((prev) => ({
+      ...prev,
+      [key]: updater(prev[key] ?? []),
+    }));
+  };
+
+  const totalHighlights = useMemo(
+    () =>
+      Object.values(highlightsMap).reduce(
+        (acc, spans) => acc + (Array.isArray(spans) ? spans.length : 0),
+        0,
+      ),
+    [highlightsMap],
+  );
+
+  const handleClearAllHighlights = () => setSessionHighlights({});
+  const toggleEliminate = (key: string) =>
+    setEliminatedMap((prev) => ({ ...prev, [key]: !prev[key] }));
+
   const [answers, setAnswers] = useState<Record<string, string>>(
     progress?.answers ?? {},
   );
@@ -349,6 +387,13 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
     setShowFormulaCard(true);
     setSelectedSlotId(null);
     if (pct >= 80) launchConfetti();
+
+    onRecordQuestionTypeStats?.(
+      pack.questions.map((q) => ({
+        tag: classifyGrammarQuestionTag(q),
+        isCorrect: answers[q.id] === q.correctKey,
+      })),
+    );
 
     const wrongRecords = pack.questions
       .filter(
@@ -698,6 +743,7 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
           }
           onSpeakText={onSpeakText}
           onLaunchVocabQuiz={() => setVocabQuizOpen(true)}
+          onOpenStoryCard={() => setStoryCardOpen(true)}
         />
       )}
 
@@ -834,12 +880,18 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
                     const isWrongChosen =
                       submitted && selected && opt.key !== q.correctKey;
                     const optScopeId = `${q.id}-opt-${opt.key}`;
+                    const elimKey = `${q.id}::${opt.key}`;
+                    const isEliminated = Boolean(eliminatedMap[elimKey]);
 
                     return (
                       <div
                         key={opt.key}
                         role="button"
                         tabIndex={0}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          if (!submitted && !isLocked) toggleEliminate(elimKey);
+                        }}
                         onClick={() => {
                           // Prevent accidental option selection when dragging to highlight text!
                           if (window.getSelection()?.toString().trim()) return;
@@ -848,14 +900,16 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
                           setAnswers(next);
                           persist(next);
                         }}
-                        className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-all ${
+                        className={`group flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-all ${
                           isRightOpt
                             ? 'border-emerald-500 bg-emerald-500/15 font-semibold'
                             : isWrongChosen
                               ? 'border-rose-500 bg-rose-500/15'
-                              : selected
-                                ? 'border-[#4F46E5] bg-indigo-500/10 font-semibold'
-                                : 'hover:border-indigo-400/60'
+                              : isEliminated
+                                ? 'opacity-40 line-through'
+                                : selected
+                                  ? 'border-[#4F46E5] bg-indigo-500/10 font-semibold'
+                                  : 'hover:border-indigo-400/60'
                         }`}
                         style={
                           !isRightOpt && !isWrongChosen && !selected
@@ -875,7 +929,7 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
                         >
                           {opt.key}
                         </span>
-                        <span className="kr-text leading-snug">
+                        <span className="kr-text flex-1 leading-snug">
                           <HighlightableText
                             sentenceId={optScopeId}
                             text={opt.text}
@@ -886,8 +940,30 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
                               onUpdateHighlights(pack.id, optScopeId, u)
                             }
                             onSaveSrs={handleSaveSrsWithToast}
+                            onClearAllHighlights={handleClearAllHighlights}
                           />
                         </span>
+                        {!submitted && !isLocked && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleEliminate(elimKey);
+                            }}
+                            title={
+                              isEliminated
+                                ? 'Bỏ gạch loại trừ'
+                                : 'Gạch bỏ phương án loại trừ (hoặc chuột phải)'
+                            }
+                            className={`mt-0.5 shrink-0 rounded p-0.5 transition-opacity ${
+                              isEliminated
+                                ? 'text-rose-500 opacity-100'
+                                : 'text-slate-400 opacity-0 group-hover:opacity-100 hover:text-rose-500'
+                            }`}
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -958,6 +1034,8 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
         badgeBottom="문법 3"
         headerTitle={`[KYUNGHEE 3+] ${pack.code} · ${pack.titleKr}`}
         remainingSec={displaySec}
+        elapsedSec={elapsedSec}
+        estimatedMinutes={pack.estimatedMinutes}
         isCountdown={countdownTotal > 0}
         partLabel={`${pack.code} · 문법 3+`}
         bannerInstruction={`Câu ${firstQ}–${lastQ} · ${pack.titleVn}`}
@@ -971,6 +1049,8 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
         }
         hideHighlights={hideHighlights}
         onToggleHighlights={() => setHideHighlights((h) => !h)}
+        totalHighlights={totalHighlights}
+        onClearAllHighlights={handleClearAllHighlights}
         questions={pack.questions.map((q) => ({
           id: q.id,
           number: q.number,
@@ -984,7 +1064,11 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
         onSubmit={handleSubmit}
         onRetryWrong={handleRetryWrong}
         onResetAll={handleResetAll}
-        onExit={onExit}
+        onExit={() => {
+          setSessionHighlights({});
+          setEliminatedMap({});
+          onExit();
+        }}
       >
         <ResizableSplitPane
           storageKey="kpeak_split_grammar_v2"
@@ -1038,6 +1122,18 @@ export const GrammarExamRoom: React.FC<GrammarExamRoomProps> = ({
             onSaveSrs(item.kr, item.exampleKr, item.vn)
           }
           onSpeakText={onSpeakText}
+        />
+
+        <StoryCardModal
+          open={storyCardOpen}
+          onClose={() => setStoryCardOpen(false)}
+          examTitleKr={pack.titleKr}
+          examTitleVn={pack.titleVn}
+          skillLabel="문법 3+ · NGỮ PHÁP"
+          correctCount={correctCount}
+          totalQuestions={pack.questions.length}
+          durationSec={elapsedSec}
+          isMastered={vocabMasteredScore >= 80}
         />
 
         {toast && (

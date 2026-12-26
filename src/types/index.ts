@@ -54,12 +54,24 @@ export interface UnitQuestionOption {
   text: string;
 }
 
+export interface ParaphrasePair {
+  questionPhrase: string;
+  passagePhrase: string;
+  noteVn: string;
+}
+
+export interface QuestionTypeStat {
+  correct: number;
+  total: number;
+}
+
 export interface DetailedExplanation {
   whyCorrect: string;
   distractorAnalysis: { key: string; reason: string }[];
   formulaTip: string;
   fullTranslation: string;
   keyPhrases: { kr: string; vn: string; context: string }[];
+  paraphrasePairs?: ParaphrasePair[];
 }
 
 export type ExtendedQuestionType =
@@ -83,6 +95,7 @@ export interface UnitQuestion {
   correctKey: string;
   explanationVn: string;
   detailedExplanation?: DetailedExplanation;
+  paraphrasePairs?: ParaphrasePair[];
   evidenceSentenceId?: string;
   evidenceAudio?: {
     startSec: number;

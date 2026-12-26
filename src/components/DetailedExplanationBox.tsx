@@ -1,18 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ArrowLeftRight,
   BookmarkPlus,
+  Check,
   CheckCircle2,
   Languages,
   Lightbulb,
   Play,
+  Radar,
   Target,
   XCircle,
 } from 'lucide-react';
-import type { DetailedExplanation } from '../types';
+import type { DetailedExplanation, ParaphrasePair } from '../types';
 
 interface DetailedExplanationBoxProps {
   correctKey: string;
   explanation: DetailedExplanation;
+  paraphrasePairs?: ParaphrasePair[];
   onSaveSrs: (phrase: string, context: string, note?: string) => void;
   onJumpReadingEvidence?: () => void;
   onJumpListeningEvidence?: () => void;
@@ -22,11 +26,21 @@ interface DetailedExplanationBoxProps {
 export const DetailedExplanationBox: React.FC<DetailedExplanationBoxProps> = ({
   correctKey,
   explanation,
+  paraphrasePairs,
   onSaveSrs,
   onJumpReadingEvidence,
   onJumpListeningEvidence,
   listeningRangeLabel,
 }) => {
+  const [savedPairKeys, setSavedPairKeys] = useState<Record<string, boolean>>(
+    {},
+  );
+
+  const pairs =
+    paraphrasePairs && paraphrasePairs.length > 0
+      ? paraphrasePairs
+      : explanation.paraphrasePairs ?? [];
+
   return (
     <div
       className="mt-4 space-y-3 rounded-xl border p-4 text-xs"
@@ -68,6 +82,91 @@ export const DetailedExplanationBox: React.FC<DetailedExplanationBoxProps> = ({
         </div>
         <p className="leading-relaxed opacity-90">{explanation.whyCorrect}</p>
       </div>
+
+      {/* v6.1 Paraphrase Radar (유의어 / Radar Biểu hiện Tương đương) */}
+      {pairs.length > 0 && (
+        <div
+          data-testid="paraphrase-radar-box"
+          className="space-y-2 rounded-xl border border-indigo-200/80 bg-indigo-50/45 p-3 dark:border-indigo-500/35 dark:bg-indigo-950/30"
+        >
+          <div className="flex items-center gap-1.5 font-extrabold text-[#312E81] dark:text-indigo-300">
+            <Radar className="h-3.5 w-3.5 text-[#4F46E5]" />
+            <span>Radar Biểu hiện Tương đương (유의어 · Paraphrase)</span>
+          </div>
+
+          <div className="space-y-2">
+            {pairs.map((pair, idx) => {
+              const pairKey = `${pair.questionPhrase}-${idx}`;
+              const isSaved = Boolean(savedPairKeys[pairKey]);
+              return (
+                <div
+                  key={pairKey}
+                  className="rounded-lg border border-indigo-100 bg-white/95 p-2.5 dark:border-slate-700 dark:bg-slate-900/90"
+                >
+                  <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_auto_1fr]">
+                    <div className="rounded-lg bg-slate-50 px-2.5 py-1.5 dark:bg-slate-800">
+                      <div className="text-[9.5px] font-bold tracking-wider text-slate-400 uppercase">
+                        Trong câu hỏi
+                      </div>
+                      <div className="kr-text mt-0.5 font-bold text-[#0F172A] dark:text-white">
+                        {pair.questionPhrase}
+                      </div>
+                    </div>
+
+                    <span className="mx-auto flex h-6 w-6 items-center justify-center rounded-full bg-indigo-100 text-[#4F46E5] dark:bg-indigo-950 dark:text-indigo-300">
+                      <ArrowLeftRight className="h-3 w-3" />
+                    </span>
+
+                    <div className="rounded-lg bg-amber-50/80 px-2.5 py-1.5 dark:bg-amber-950/35">
+                      <div className="text-[9.5px] font-bold tracking-wider text-amber-700 uppercase dark:text-amber-300">
+                        Trong bài gốc
+                      </div>
+                      <div className="kr-text mt-0.5 font-bold text-[#451A03] dark:text-amber-100">
+                        {pair.passagePhrase}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      {pair.noteVn}
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="btn-save-paraphrase-srs"
+                      onClick={() => {
+                        onSaveSrs(
+                          `${pair.questionPhrase} ↔ ${pair.passagePhrase}`,
+                          `${pair.questionPhrase} ↔ ${pair.passagePhrase}`,
+                          pair.noteVn,
+                        );
+                        setSavedPairKeys((prev) => ({ ...prev, [pairKey]: true }));
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition-colors ${
+                        isSaved
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                          : 'bg-[#4F46E5] text-white hover:bg-[#4338CA]'
+                      }`}
+                    >
+                      {isSaved ? (
+                        <>
+                          <Check className="h-3 w-3" />
+                          <span>Đã lưu cặp từ</span>
+                        </>
+                      ) : (
+                        <>
+                          <BookmarkPlus className="h-3 w-3" />
+                          <span>+ Lưu cặp từ SRS</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Layer 2: Distractor Elimination */}
       {explanation.distractorAnalysis.length > 0 && (
@@ -113,7 +212,7 @@ export const DetailedExplanationBox: React.FC<DetailedExplanationBoxProps> = ({
       >
         <div className="inline-flex items-center gap-1.5 font-bold text-[#4F46E5] dark:text-indigo-400">
           <Languages className="h-3.5 w-3.5" />
-          4. Dịch nghĩa & Cụm từ ăn điểm
+          4. Dịch nghĩa &amp; Cụm từ ăn điểm
         </div>
         <p className="leading-relaxed opacity-85">
           {explanation.fullTranslation}

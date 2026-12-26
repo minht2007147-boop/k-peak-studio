@@ -33,8 +33,8 @@ import {
 import type {
   AttemptHistoryItem,
   ExamTheme,
-  HighlightSpan,
   MistakeQuestionRecord,
+  QuestionTypeStat,
   SrsCard,
   SrsStatus,
   UnitPack,
@@ -56,7 +56,6 @@ const INITIAL_UNITS: UnitPack[] = [
 const STORAGE_KEYS = {
   CUSTOM_UNITS: 'kpeak_custom_units_v2',
   PROGRESS: 'kpeak_progress_v2',
-  HIGHLIGHTS: 'kpeak_highlights_v2',
   SRS: 'kpeak_srs_v2',
   HISTORY: 'kpeak_history_v2',
   THEME: 'kpeak_exam_theme_v2',
@@ -66,10 +65,23 @@ const STORAGE_KEYS = {
   STUDIED_DAYS: 'kpeak_studied_days_v1',
   VOCAB_MASTERED: 'kpeak_vocab_mastered_v1',
   MISTAKE_BANK: 'kpeak_mistake_bank_v1',
+  QTYPE_STATS: 'kpeak_qtype_stats_v1',
 };
 
-function highlightDocId(unitId: string, sentenceId: string): string {
-  return `${unitId}__${sentenceId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+function purgeLegacyHighlightStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith('kpeak_highlights_')) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // ignore storage access errors
+  }
 }
 
 function getTodayIso(): string {
@@ -77,6 +89,10 @@ function getTodayIso(): string {
 }
 
 export function useKPeakStore() {
+  useEffect(() => {
+    purgeLegacyHighlightStorage();
+  }, []);
+
   const [customUnits, setCustomUnits] = useLocalStorage<UnitPack[]>(
     STORAGE_KEYS.CUSTOM_UNITS,
     [],
@@ -84,9 +100,6 @@ export function useKPeakStore() {
   const [progressMap, setProgressMap] = useLocalStorage<
     Record<string, UnitProgress>
   >(STORAGE_KEYS.PROGRESS, {});
-  const [highlightsMap, setHighlightsMap] = useLocalStorage<
-    Record<string, HighlightSpan[]>
-  >(STORAGE_KEYS.HIGHLIGHTS, {});
   const [srsCards, setSrsCards] = useLocalStorage<SrsCard[]>(
     STORAGE_KEYS.SRS,
     [],
@@ -124,6 +137,9 @@ export function useKPeakStore() {
   const [mistakeBank, setMistakeBank] = useLocalStorage<
     Record<string, MistakeQuestionRecord>
   >(STORAGE_KEYS.MISTAKE_BANK, {});
+  const [questionTypeStats, setQuestionTypeStats] = useLocalStorage<
+    Record<string, QuestionTypeStat>
+  >(STORAGE_KEYS.QTYPE_STATS, {});
 
   // Firebase Auth & Cloud Sync state
   const [user, setUser] = useState<User | null>(null);
@@ -257,32 +273,6 @@ export function useKPeakStore() {
               err,
               OperationType.LIST,
               `users/${uid}/unitProgress`,
-            ),
-        ),
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, 'users', uid, 'highlights'),
-          (snap) => {
-            if (snap.empty) return;
-            setHighlightsMap((prev) => {
-              const next = { ...prev };
-              snap.forEach((d) => {
-                const data = d.data();
-                if (data.unitId && data.sentenceId && Array.isArray(data.spans)) {
-                  next[`${data.unitId}::${data.sentenceId}`] =
-                    data.spans as HighlightSpan[];
-                }
-              });
-              return next;
-            });
-          },
-          (err) =>
-            handleFirestoreError(
-              err,
-              OperationType.LIST,
-              `users/${uid}/highlights`,
             ),
         ),
       );
@@ -573,39 +563,23 @@ export function useKPeakStore() {
     [setProgressMap],
   );
 
-  const setSentenceHighlights = useCallback(
-    (
-      unitId: string,
-      sentenceId: string,
-      updater: HighlightSpan[] | ((prev: HighlightSpan[]) => HighlightSpan[]),
-    ) => {
-      const key = `${unitId}::${sentenceId}`;
-      setHighlightsMap((prev) => {
-        const current = prev[key] ?? [];
-        const next = updater instanceof Function ? updater(current) : updater;
-
-        const u = auth.currentUser;
-        if (u) {
-          const docId = highlightDocId(unitId, sentenceId);
-          setDoc(doc(db, 'users', u.uid, 'highlights', docId), {
-            ownerId: u.uid,
-            unitId: unitId.slice(0, 80),
-            sentenceId: sentenceId.slice(0, 80),
-            spans: next.slice(0, 100),
-            updatedAt: new Date().toISOString(),
-          }).catch((err) =>
-            handleFirestoreError(
-              err,
-              OperationType.WRITE,
-              `users/${u.uid}/highlights/${docId}`,
-            ),
-          );
+  const recordQuestionTypeStats = useCallback(
+    (entries: { tag: string; isCorrect: boolean }[]) => {
+      if (!Array.isArray(entries) || entries.length === 0) return;
+      setQuestionTypeStats((prev) => {
+        const next = { ...prev };
+        for (const entry of entries) {
+          if (!entry.tag) continue;
+          const existing = next[entry.tag] ?? { correct: 0, total: 0 };
+          next[entry.tag] = {
+            correct: existing.correct + (entry.isCorrect ? 1 : 0),
+            total: existing.total + 1,
+          };
         }
-
-        return { ...prev, [key]: next };
+        return next;
       });
     },
-    [setHighlightsMap],
+    [setQuestionTypeStats],
   );
 
   const addSrsCard = useCallback(
@@ -842,7 +816,6 @@ export function useKPeakStore() {
   return {
     units,
     progressMap,
-    highlightsMap,
     srsCards,
     history,
     examTheme,
@@ -854,6 +827,7 @@ export function useKPeakStore() {
     streakCount,
     vocabMasteredMap,
     mistakeBank,
+    questionTypeStats,
     user,
     syncState,
     authMessage,
@@ -864,11 +838,11 @@ export function useKPeakStore() {
     markVocabMastered,
     recordMistakes,
     resolveMistakeQuestion,
+    recordQuestionTypeStats,
     handleSignInGoogle,
     handleSignOut,
     setExamTheme,
     saveUnitProgress,
-    setSentenceHighlights,
     addSrsCard,
     rateSrsCard,
     deleteSrsCard,

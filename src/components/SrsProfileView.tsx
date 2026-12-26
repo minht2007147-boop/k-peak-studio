@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   BarChart3,
   BookMarked,
   CheckCircle2,
@@ -15,9 +16,14 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react';
+import {
+  ALL_AXIS3_QUESTION_TYPES,
+  isWeakQuestionType,
+} from '../engines/gradeConverter';
 import type {
   AttemptHistoryItem,
   ExamTheme,
+  QuestionTypeStat,
   SrsCard,
   SrsStatus,
   UnitPack,
@@ -37,6 +43,7 @@ interface SrsProfileViewProps {
   srsCards: SrsCard[];
   bookmarkedTracks: number[];
   history: AttemptHistoryItem[];
+  questionTypeStats: Record<string, QuestionTypeStat>;
   onRateSrs: (cardId: string, status: SrsStatus) => void;
   onDeleteSrs: (cardId: string) => void;
   onSpeakText: (text: string, rate?: number, id?: string) => void;
@@ -57,6 +64,7 @@ export const SrsProfileView: React.FC<SrsProfileViewProps> = ({
   srsCards,
   bookmarkedTracks,
   history,
+  questionTypeStats,
   onRateSrs,
   onDeleteSrs,
   onSpeakText,
@@ -469,6 +477,75 @@ export const SrsProfileView: React.FC<SrsProfileViewProps> = ({
               </div>
             </div>
           )}
+
+          {/* Weakness Tracker by Question Type */}
+          <div
+            data-testid="weakness-tracker-card"
+            className={`rounded-2xl border p-5 ${cardSurface}`}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-xs font-bold tracking-wider text-[#64748B] uppercase">
+                Điểm mạnh &amp; Điểm yếu theo Dạng bài
+              </h3>
+              <span className="text-[10px] font-semibold text-orange-600">
+                &lt; 65% = Nên luyện thêm
+              </span>
+            </div>
+            <div className="space-y-2.5">
+              {ALL_AXIS3_QUESTION_TYPES.map((qType) => {
+                const stat = questionTypeStats?.[qType];
+                const total = stat?.total ?? 0;
+                const pct =
+                  total > 0 ? Math.round(((stat?.correct ?? 0) / total) * 100) : null;
+                const weak = isWeakQuestionType(questionTypeStats, qType);
+                return (
+                  <div key={qType} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span
+                        className={`flex items-center gap-1.5 font-semibold ${
+                          isSlate ? 'text-slate-200' : 'text-slate-700'
+                        }`}
+                      >
+                        {weak && (
+                          <span className="inline-block h-2 w-2 rounded-full bg-orange-500" />
+                        )}
+                        {qType}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {weak && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-700">
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            Nên luyện thêm
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] font-bold text-[#64748B]">
+                          {pct !== null ? `${pct}% (${stat.correct}/${total})` : 'Chưa có dữ liệu'}
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      className={`h-1.5 w-full overflow-hidden rounded-full ${
+                        isSlate ? 'bg-[#16181D]' : 'bg-slate-100'
+                      }`}
+                    >
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          pct === null
+                            ? 'bg-slate-300'
+                            : weak
+                              ? 'bg-orange-500'
+                              : pct >= 85
+                                ? 'bg-emerald-500'
+                                : 'bg-[#4F46E5]'
+                        }`}
+                        style={{ width: `${pct ?? 0}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
 
           <div className={`rounded-2xl border p-5 ${cardSurface}`}>
             <h3 className="mb-3 text-xs font-bold tracking-wider text-[#64748B] uppercase">

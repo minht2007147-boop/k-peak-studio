@@ -13,6 +13,7 @@ import {
 } from '@dnd-kit/core';
 import { motion } from 'framer-motion';
 import {
+  Ban,
   Bookmark,
   CheckCircle2,
   FileText,
@@ -28,10 +29,12 @@ import {
 } from 'lucide-react';
 import { launchConfetti } from '../engines/confetti';
 import { buildFourLayerExplanation } from '../engines/explanationEnricher';
+import { classifyUnitQuestionTag } from '../engines/gradeConverter';
 import {
   getParagraphTranslationData,
   getSentenceTranslationVn,
 } from '../engines/koreanLinguisticEngine';
+import { getParaphrasePairsForQuestion } from '../engines/paraphraseRadar';
 import type {
   ExamTheme,
   HighlightSpan,
@@ -67,6 +70,7 @@ import {
 import { RealExamShell } from './RealExamShell';
 import { ResizableSplitPane } from './ResizableSplitPane';
 import { PostSubmitPassageStudyFooter } from './PostSubmitPassageStudyFooter';
+import { StoryCardModal } from './StoryCardModal';
 import { UnitMasteryLoopPanel } from './UnitMasteryLoopPanel';
 import { VocabEndQuiz } from './VocabEndQuiz';
 
@@ -75,12 +79,6 @@ interface ExamRoomProps {
   progress?: UnitProgress;
   examTheme: ExamTheme;
   onChangeTheme: (theme: ExamTheme) => void;
-  highlightsMap: Record<string, HighlightSpan[]>;
-  onUpdateSentenceHighlights: (
-    unitId: string,
-    sentenceId: string,
-    updater: (prev: HighlightSpan[]) => HighlightSpan[],
-  ) => void;
   onSaveProgress: (
     unitId: string,
     updater: (prev: UnitProgress) => UnitProgress,
@@ -111,6 +109,9 @@ interface ExamRoomProps {
   onRecordMistakes?: (
     items: Omit<MistakeQuestionRecord, 'wrongCount' | 'lastWrongAt'>[],
   ) => void;
+  onRecordQuestionTypeStats?: (
+    entries: { tag: string; isCorrect: boolean }[],
+  ) => void;
   onExit: () => void;
 }
 
@@ -122,7 +123,10 @@ const DraggableOptionChip: React.FC<{
   hideHighlights: boolean;
   onChangeSpans: (updater: (prev: HighlightSpan[]) => HighlightSpan[]) => void;
   onSaveSrs: (phrase: string, context: string, note?: string) => void;
+  onClearAllHighlights: () => void;
   isUsed: boolean;
+  isEliminated: boolean;
+  onToggleEliminate: () => void;
   isClickableTarget: boolean;
   disabled: boolean;
   onClick: () => void;
@@ -133,7 +137,10 @@ const DraggableOptionChip: React.FC<{
   hideHighlights,
   onChangeSpans,
   onSaveSrs,
+  onClearAllHighlights,
   isUsed,
+  isEliminated,
+  onToggleEliminate,
   isClickableTarget,
   disabled,
   onClick,
@@ -150,18 +157,24 @@ const DraggableOptionChip: React.FC<{
       ref={setNodeRef}
       {...listeners}
       {...attributes}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!disabled) onToggleEliminate();
+      }}
       onClick={() => {
         if (window.getSelection()?.toString().trim()) return;
         if (!disabled) onClick();
       }}
-      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm transition-all ${
+      className={`group flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm transition-all ${
         disabled ? 'cursor-default opacity-60' : 'cursor-grab active:cursor-grabbing'
       } ${isDragging ? 'opacity-30' : ''} ${
-        isClickableTarget
-          ? 'border-[#4F46E5] ring-2 ring-indigo-500/20'
-          : isUsed
-            ? 'opacity-45'
-            : 'hover:border-indigo-400/60'
+        isEliminated
+          ? 'opacity-40 line-through'
+          : isClickableTarget
+            ? 'border-[#4F46E5] ring-2 ring-indigo-500/20'
+            : isUsed
+              ? 'opacity-45'
+              : 'hover:border-indigo-400/60'
       }`}
       style={{
         backgroundColor: 'var(--exam-bg)',
@@ -172,7 +185,7 @@ const DraggableOptionChip: React.FC<{
       <span className="font-mono text-xs font-bold text-[#4F46E5]">
         {option.key}
       </span>
-      <span className="kr-text text-sm leading-snug">
+      <span className="kr-text flex-1 text-sm leading-snug">
         <HighlightableText
           sentenceId={id}
           text={option.text}
@@ -181,8 +194,31 @@ const DraggableOptionChip: React.FC<{
           isSpotlight={false}
           onChangeSpans={onChangeSpans}
           onSaveSrs={onSaveSrs}
+          onClearAllHighlights={onClearAllHighlights}
         />
       </span>
+      {!disabled && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleEliminate();
+          }}
+          title={
+            isEliminated
+              ? 'Bỏ gạch loại trừ'
+              : 'Gạch bỏ phương án loại trừ (hoặc chuột phải)'
+          }
+          className={`shrink-0 rounded p-0.5 transition-opacity ${
+            isEliminated
+              ? 'text-rose-500 opacity-100'
+              : 'text-slate-400 opacity-0 group-hover:opacity-100 hover:text-rose-500'
+          }`}
+        >
+          <Ban className="h-3.5 w-3.5" />
+        </button>
+      )}
     </motion.div>
   );
 };
@@ -303,8 +339,6 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   progress,
   examTheme,
   onChangeTheme,
-  highlightsMap,
-  onUpdateSentenceHighlights,
   onSaveProgress,
   onRecordHistory,
   onSaveSrs,
@@ -316,8 +350,55 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
   vocabMasteredScore = 0,
   onMarkVocabMastered,
   onRecordMistakes,
+  onRecordQuestionTypeStats,
   onExit,
 }) => {
+  // Strictly Session-Only In-Memory RAM Highlights (resets to 0 on exit/reload)
+  const [highlightsMap, setSessionHighlights] = useState<
+    Record<string, HighlightSpan[]>
+  >({});
+  // Strictly Session-Only Option Strikethrough Elimination
+  const [eliminatedMap, setEliminatedMap] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [listeningPlaying, setListeningPlaying] = useState(false);
+  const [storyCardOpen, setStoryCardOpen] = useState(false);
+
+  // Reset session-only highlights & eliminations whenever unit changes
+  useEffect(() => {
+    setSessionHighlights({});
+    setEliminatedMap({});
+  }, [unit.id]);
+
+  const onUpdateSentenceHighlights = (
+    unitId: string,
+    sentenceId: string,
+    updater: (prev: HighlightSpan[]) => HighlightSpan[],
+  ) => {
+    const key = `${unitId}::${sentenceId}`;
+    setSessionHighlights((prev) => ({
+      ...prev,
+      [key]: updater(prev[key] ?? []),
+    }));
+  };
+
+  const totalHighlights = useMemo(
+    () =>
+      Object.values(highlightsMap).reduce(
+        (acc, spans) => acc + (Array.isArray(spans) ? spans.length : 0),
+        0,
+      ),
+    [highlightsMap],
+  );
+
+  const handleClearAllHighlights = () => {
+    setSessionHighlights({});
+  };
+
+  const toggleEliminate = (key: string) => {
+    setEliminatedMap((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const [answers, setAnswers] = useState<Record<string, string>>(
     progress?.answers ?? {},
   );
@@ -542,6 +623,14 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
     if (scorePercent >= 80) {
       launchConfetti();
     }
+
+    // Record Question Type Weakness Stats
+    onRecordQuestionTypeStats?.(
+      unit.questions.map((q) => ({
+        tag: classifyUnitQuestionTag(q, unit.skill),
+        isCorrect: isQuestionCorrect(q, answers[q.id]),
+      })),
+    );
 
     // Record wrong questions into Smart Mistake Bank
     const wrongRecords = unit.questions
@@ -850,6 +939,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                             onUpdateSentenceHighlights(unit.id, sent.id, updater)
                           }
                           onSaveSrs={handleSaveSrsWithToast}
+                          onClearAllHighlights={handleClearAllHighlights}
                           sentenceRef={(el) => {
                             sentenceRefs.current[sent.id] = el;
                           }}
@@ -1218,10 +1308,11 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           }
           onSpeakText={onSpeakText}
           onLaunchVocabQuiz={() => setVocabQuizOpen(true)}
+          onOpenStoryCard={() => setStoryCardOpen(true)}
         />
       )}
 
-      {/* Cross-Pane Option Bank with Universal Highlighting */}
+      {/* Cross-Pane Option Bank with Universal Highlighting + Strikethrough Elimination */}
       {sharedCrossPaneOptions.length > 0 && (
         <div
           className="space-y-2.5 rounded-2xl border p-4"
@@ -1233,7 +1324,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold tracking-wider uppercase opacity-75">
               {unit.skill === 'reading'
-                ? 'Kho thẻ tiêu đề (Kéo thả / Chạm đặt)'
+                ? 'Kho thẻ tiêu đề (Kéo thả / Chuột phải loại trừ)'
                 : 'Kho thẻ thông tin nghe (Kéo sang cột trái)'}
             </span>
             {selectedSlotId && (
@@ -1245,6 +1336,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
           <div className="space-y-2">
             {sharedCrossPaneOptions.map((opt) => {
               const chipScopeId = `chip-${opt.key}`;
+              const elimKey = `chip::${opt.key}`;
               return (
                 <DraggableOptionChip
                   key={opt.key}
@@ -1257,7 +1349,10 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                     onUpdateSentenceHighlights(unit.id, chipScopeId, u)
                   }
                   onSaveSrs={handleSaveSrsWithToast}
+                  onClearAllHighlights={handleClearAllHighlights}
                   isUsed={usedCrossPaneKeys.has(opt.key)}
+                  isEliminated={Boolean(eliminatedMap[elimKey])}
+                  onToggleEliminate={() => toggleEliminate(elimKey)}
                   isClickableTarget={Boolean(selectedSlotId)}
                   disabled={submitted}
                   onClick={() => handleOptionChipClick(opt.key)}
@@ -1502,7 +1597,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                   />
                 </div>
               ) : q.type !== 'cross_pane_match' ? (
-                /* Authentic IELTS Real Exam Frameless Circular Radio Rows */
+                /* Authentic IELTS Real Exam Frameless Circular Radio Rows + Strikethrough Elimination */
                 <div className="space-y-1 pl-1">
                   {q.options.map((opt) => {
                     const selected = chosen === opt.key;
@@ -1510,21 +1605,30 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                     const isWrongChosen =
                       submitted && selected && opt.key !== q.correctKey;
                     const optScopeId = `${q.id}-opt-${opt.key}`;
+                    const elimKey = `${q.id}::${opt.key}`;
+                    const isEliminated = Boolean(eliminatedMap[elimKey]);
 
                     return (
                       <div
                         key={opt.key}
                         role="button"
                         tabIndex={0}
+                        data-testid={`exam-opt-${q.id}-${opt.key}`}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          if (!submitted && !isLocked) toggleEliminate(elimKey);
+                        }}
                         onClick={() => handleSelectOption(q.id, opt.key)}
-                        className={`flex w-full cursor-pointer items-start gap-2.5 rounded px-2 py-1.5 text-left transition-colors ${
+                        className={`group flex w-full cursor-pointer items-start gap-2.5 rounded px-2 py-1.5 text-left transition-colors ${
                           isRightOpt
                             ? 'bg-emerald-500/15 font-semibold'
                             : isWrongChosen
                               ? 'bg-rose-500/15'
-                              : selected
-                                ? 'bg-amber-50/60 dark:bg-slate-800/80'
-                                : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                              : isEliminated
+                                ? 'opacity-40 line-through'
+                                : selected
+                                  ? 'bg-amber-50/60 dark:bg-slate-800/80'
+                                  : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
                         }`}
                       >
                         <span
@@ -1538,7 +1642,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                             <span className="h-2 w-2 rounded-full bg-[#111827] dark:bg-amber-400" />
                           )}
                         </span>
-                        <span className="kr-text leading-snug">
+                        <span className="kr-text flex-1 leading-snug">
                           <HighlightableText
                             sentenceId={optScopeId}
                             text={opt.text}
@@ -1551,8 +1655,31 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                               onUpdateSentenceHighlights(unit.id, optScopeId, u)
                             }
                             onSaveSrs={handleSaveSrsWithToast}
+                            onClearAllHighlights={handleClearAllHighlights}
                           />
                         </span>
+                        {!submitted && !isLocked && (
+                          <button
+                            type="button"
+                            data-testid={`btn-elim-${q.id}-${opt.key}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleEliminate(elimKey);
+                            }}
+                            title={
+                              isEliminated
+                                ? 'Bỏ gạch loại trừ'
+                                : 'Gạch bỏ phương án loại trừ (hoặc chuột phải)'
+                            }
+                            className={`mt-0.5 shrink-0 rounded p-0.5 transition-opacity ${
+                              isEliminated
+                                ? 'text-rose-500 opacity-100'
+                                : 'text-slate-400 opacity-0 group-hover:opacity-100 hover:text-rose-500'
+                            }`}
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -1577,6 +1704,12 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
                     unitNumber: unit.unitNumber,
                     evidenceKr,
                     evidenceVn,
+                  })}
+                  paraphrasePairs={getParaphrasePairsForQuestion({
+                    unitNumber: unit.unitNumber,
+                    questionNumber: q.number,
+                    explicitPairs: q.paraphrasePairs,
+                    evidenceKr,
                   })}
                   onSaveSrs={handleSaveSrsWithToast}
                   onJumpReadingEvidence={
@@ -1647,6 +1780,8 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               : `[KYUNGHEE 3] ${unit.unitNumber <= 10 ? `${unit.unitNumber}과` : `Extra ${unit.unitNumber - 10}`} · ${unit.titleKr}`
         }
         remainingSec={displaySec}
+        elapsedSec={elapsedSec}
+        estimatedMinutes={unit.estimatedMinutes}
         isCountdown={totalCountdownSec > 0}
         partLabel={
           unit.codeOverride
@@ -1655,11 +1790,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               ? `PASSAGE ${unit.unitNumber || 1} · ${unit.unitNumber ? `${unit.unitNumber}과 읽기` : '종합'}`
               : `LISTENING ${unit.unitNumber || 1} · ${unit.unitNumber ? `${unit.unitNumber}과 듣기` : '종합'}`
         }
-        bannerInstruction={
-          unit.skill === 'reading'
-            ? `Câu ${firstQNum}–${lastQNum} · ${unit.titleVn}`
-            : `Câu ${firstQNum}–${lastQNum} · ${unit.titleVn}`
-        }
+        bannerInstruction={`Câu ${firstQNum}–${lastQNum} · ${unit.titleVn}`}
         examTheme={examTheme}
         onChangeTheme={onChangeTheme}
         fontSizePx={fontSizePx}
@@ -1670,6 +1801,9 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
         }
         hideHighlights={hideHighlights}
         onToggleHighlights={() => setHideHighlights((h) => !h)}
+        totalHighlights={totalHighlights}
+        onClearAllHighlights={handleClearAllHighlights}
+        isExternalAudioPlaying={listeningPlaying || Boolean(speakingId)}
         questions={unit.questions.map((q) => ({
           id: q.id,
           number: q.number,
@@ -1685,6 +1819,8 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
         onRetryWrong={handleRetryWrong}
         onResetAll={handleResetAll}
         onExit={() => {
+          setSessionHighlights({});
+          setEliminatedMap({});
           onStopSpeech();
           onExit();
         }}
@@ -1702,6 +1838,7 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               onSpeakSequence={onSpeakSequence}
               onStopSpeech={onStopSpeech}
               speakingId={speakingId}
+              onPlayingChange={setListeningPlaying}
               playerHandleRef={playerHandleRef}
             />
           ) : undefined
@@ -1737,6 +1874,20 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
             onSaveSrs(item.kr, item.exampleKr, item.vn)
           }
           onSpeakText={onSpeakText}
+        />
+
+        <StoryCardModal
+          open={storyCardOpen}
+          onClose={() => setStoryCardOpen(false)}
+          examTitleKr={unit.titleKr}
+          examTitleVn={unit.titleVn}
+          skillLabel={
+            unit.skill === 'reading' ? '읽기 3+ · ĐỌC HIỂU' : '듣기 3 · NGHE HIỂU'
+          }
+          correctCount={correctCount}
+          totalQuestions={unit.questions.length}
+          durationSec={elapsedSec}
+          isMastered={vocabMasteredScore >= 80}
         />
 
         {toast && (

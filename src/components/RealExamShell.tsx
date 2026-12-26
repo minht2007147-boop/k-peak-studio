@@ -1,10 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CloudRain,
+  Coffee,
+  Eraser,
   Eye,
   EyeOff,
+  Headphones,
   Menu,
   Moon,
   RotateCcw,
@@ -13,6 +17,7 @@ import {
   Sunset,
   X,
 } from 'lucide-react';
+import { ambientAudio, type AmbienceMode } from '../engines/ambientAudio';
 import type { ExamTheme } from '../types';
 import { KPeakKoreanLogo } from './KPeakKoreanLogo';
 
@@ -29,6 +34,8 @@ interface RealExamShellProps {
   badgeBottom?: string;
   headerTitle: string;
   remainingSec: number;
+  elapsedSec?: number;
+  estimatedMinutes?: number;
   isCountdown: boolean;
   partLabel: string;
   bannerInstruction: string;
@@ -40,6 +47,9 @@ interface RealExamShellProps {
   onToggleFontStyle: () => void;
   hideHighlights: boolean;
   onToggleHighlights: () => void;
+  totalHighlights?: number;
+  onClearAllHighlights?: () => void;
+  isExternalAudioPlaying?: boolean;
   questions: NavQuestionState[];
   activeIndex: number;
   onSelectQuestion: (idx: number) => void;
@@ -80,6 +90,8 @@ const THEME_META: Record<
 export const RealExamShell: React.FC<RealExamShellProps> = ({
   headerTitle,
   remainingSec,
+  elapsedSec = 0,
+  estimatedMinutes = 15,
   isCountdown,
   partLabel,
   bannerInstruction,
@@ -91,6 +103,9 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
   onToggleFontStyle,
   hideHighlights,
   onToggleHighlights,
+  totalHighlights = 0,
+  onClearAllHighlights,
+  isExternalAudioPlaying = false,
   questions,
   activeIndex,
   onSelectQuestion,
@@ -105,6 +120,7 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [lineGuideOn, setLineGuideOn] = useState(false);
+  const [ambience, setAmbience] = useState<AmbienceMode>('off');
   const menuRef = useRef<HTMLDivElement | null>(null);
   const lineGuideRef = useRef<HTMLDivElement | null>(null);
 
@@ -118,6 +134,30 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
     window.addEventListener('mousedown', onDocDown);
     return () => window.removeEventListener('mousedown', onDocDown);
   }, [menuOpen]);
+
+  // Stop Web Audio Ambience cleanly on exit/unmount
+  useEffect(() => {
+    return () => {
+      ambientAudio.stop();
+    };
+  }, []);
+
+  // Auto-duck Ambience whenever Listening audio or ko-KR speech is playing
+  useEffect(() => {
+    ambientAudio.setDucked(isExternalAudioPlaying);
+  }, [isExternalAudioPlaying]);
+
+  const cycleAmbience = () => {
+    const order: AmbienceMode[] = ['off', 'rain', 'cafe'];
+    const next = order[(order.indexOf(ambience) + 1) % order.length];
+    setAmbience(next);
+    if (next === 'off') {
+      ambientAudio.stop();
+    } else {
+      ambientAudio.start(next);
+      ambientAudio.setDucked(isExternalAudioPlaying);
+    }
+  };
 
   // 60fps Zero-Rerender Reading Line Guide tracking mouse Y
   useEffect(() => {
@@ -138,6 +178,27 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
       window.removeEventListener('touchmove', onTouch);
     };
   }, [lineGuideOn]);
+
+  // Pacing Coach soft milestones (e.g., 30m -> P1: 9p · P2: 10p · P3: 11p)
+  const pacing = useMemo(() => {
+    const totalMins = Math.max(10, estimatedMinutes);
+    const p1 = Math.max(3, Math.round(totalMins * 0.3));
+    const p2 = Math.max(3, Math.round(totalMins * 0.33));
+    const p3 = Math.max(3, totalMins - p1 - p2);
+    const ratio =
+      questions.length > 0 ? (activeIndex + 1) / questions.length : 0.33;
+    const currentPartLimitSec =
+      ratio <= 0.35
+        ? p1 * 60
+        : ratio <= 0.7
+          ? (p1 + p2) * 60
+          : totalMins * 60;
+    const isOverPace = !submitted && elapsedSec > currentPartLimitSec;
+    return {
+      label: `P1: ${p1}p · P2: ${p2}p · P3: ${p3}p`,
+      isOverPace,
+    };
+  }, [estimatedMinutes, questions.length, activeIndex, elapsedSec, submitted]);
 
   const isSlate = examTheme === 'slate';
   const themeClass =
@@ -195,9 +256,12 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
           <button
             id="btn-exit-exam"
             type="button"
-            onClick={onExit}
+            onClick={() => {
+              ambientAudio.stop();
+              onExit();
+            }}
             title="Quay về Kho đề"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg pr-1.5 py-0.5 transition-opacity hover:opacity-85"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg py-0.5 pr-1.5 transition-opacity hover:opacity-85"
           >
             <ArrowLeft className="h-3.5 w-3.5 text-[#4F46E5]" />
             <KPeakKoreanLogo compact isDark={isSlate} />
@@ -216,39 +280,112 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
           </div>
         </div>
 
-        {/* Center: Crisp Monospace Timer */}
-        <div
-          className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold ${
-            isCountdown && remainingSec <= 120
-              ? 'border-rose-400 bg-rose-500/10 text-rose-600'
-              : ''
-          }`}
-          style={
-            !(isCountdown && remainingSec <= 120)
-              ? {
-                  borderColor: 'var(--exam-border)',
-                  backgroundColor: 'var(--exam-surface)',
-                }
-              : undefined
-          }
-          title={
-            isCountdown
-              ? `Còn khoảng ${minsRemaining} phút`
-              : 'Thời gian làm bài'
-          }
-        >
-          {isCountdown ? `⏱ ${mm}:${ss}` : `${mm}:${ss}`}
+        {/* Center: Timer + Soft Pacing Coach */}
+        <div className="flex shrink-0 items-center gap-2">
+          <div
+            data-testid="exam-pacing-timer"
+            className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold transition-colors ${
+              isCountdown && remainingSec <= 120
+                ? 'border-rose-400 bg-rose-500/10 text-rose-600'
+                : pacing.isOverPace
+                  ? 'border-amber-400 bg-amber-50/90 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+                  : ''
+            }`}
+            style={
+              !(isCountdown && remainingSec <= 120) && !pacing.isOverPace
+                ? {
+                    borderColor: 'var(--exam-border)',
+                    backgroundColor: 'var(--exam-surface)',
+                  }
+                : undefined
+            }
+            title={
+              isCountdown
+                ? `Còn khoảng ${minsRemaining} phút · Nhịp gợi ý: ${pacing.label}`
+                : `Thời gian làm bài · Nhịp gợi ý: ${pacing.label}`
+            }
+          >
+            {isCountdown ? `⏱ ${mm}:${ss}` : `${mm}:${ss}`}
+          </div>
+
+          <span
+            className={`hidden font-mono text-[10.5px] font-semibold xl:inline ${
+              pacing.isOverPace ? 'text-amber-700 dark:text-amber-300' : ''
+            }`}
+            style={!pacing.isOverPace ? { color: 'var(--exam-muted)' } : undefined}
+          >
+            {pacing.isOverPace
+              ? 'Gợi ý chuyển sang phần tiếp theo để kịp giờ'
+              : pacing.label}
+          </span>
         </div>
 
-        {/* Right: Quick 1-Click Precision Controls + Hamburger */}
+        {/* Right: Dynamic Clear All Highlights (N) · Ambience · Eye-Care · A-/A+ · Line Guide · Eye · Menu */}
         <div className="flex shrink-0 items-center gap-1.5">
+          {/* Dynamic Clear All Highlights Pill (ONLY visible when totalHighlights > 0) */}
+          {totalHighlights > 0 && onClearAllHighlights && (
+            <button
+              id="btn-clear-all-highlights"
+              type="button"
+              onClick={onClearAllHighlights}
+              title="Xóa sạch toàn bộ Highlight trong phiên thi này"
+              className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition-colors hover:border-rose-400 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200"
+            >
+              <Eraser className="h-3 w-3" />
+              <span>Xóa tất cả ({totalHighlights})</span>
+            </button>
+          )}
+
+          {/* Seoul Study Ambience Toggle (Auto-mutes when Listening / TTS plays) */}
+          <button
+            id="btn-toggle-ambience"
+            type="button"
+            onClick={cycleAmbience}
+            title={
+              ambience === 'off'
+                ? 'Bật âm thanh tập trung (Rain / Warm Cafe Focus)'
+                : ambience === 'rain'
+                  ? 'Đang phát: Tiếng mưa nhẹ (bấm chuyển Warm Cafe)'
+                  : 'Đang phát: Warm Cafe Focus (bấm để tắt)'
+            }
+            className={`hidden items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors sm:inline-flex ${
+              ambience !== 'off'
+                ? 'border-[#4F46E5] bg-indigo-500/15 text-[#4F46E5]'
+                : 'hover:border-[#4F46E5]'
+            }`}
+            style={
+              ambience === 'off'
+                ? { borderColor: 'var(--exam-border)' }
+                : undefined
+            }
+          >
+            {ambience === 'rain' ? (
+              <CloudRain className="h-3.5 w-3.5" />
+            ) : ambience === 'cafe' ? (
+              <Coffee className="h-3.5 w-3.5" />
+            ) : (
+              <Headphones className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden 2xl:inline">
+              {ambience === 'off'
+                ? 'Ambience'
+                : ambience === 'rain'
+                  ? isExternalAudioPlaying
+                    ? 'Rain (Tạm nhường)'
+                    : 'Rain'
+                  : isExternalAudioPlaying
+                    ? 'Cafe (Tạm nhường)'
+                    : 'Warm Cafe'}
+            </span>
+          </button>
+
           {/* 1-Click 3-Mode Eye-Care Switcher */}
           <button
             id="btn-cycle-exam-theme"
             type="button"
             onClick={() => onChangeTheme(currentThemeMeta.next)}
             title={`Đổi chế độ nền (Đang dùng: ${currentThemeMeta.label})`}
-            className="hidden items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors hover:border-[#4F46E5] sm:inline-flex"
+            className="hidden items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors hover:border-[#4F46E5] md:inline-flex"
             style={{ borderColor: 'var(--exam-border)' }}
           >
             <ThemeIcon className="h-3.5 w-3.5 text-amber-500" />
@@ -257,7 +394,7 @@ export const RealExamShell: React.FC<RealExamShellProps> = ({
 
           {/* Font Size A- / A+ & Sans/Serif */}
           <div
-            className="hidden items-center rounded-lg border p-0.5 text-[11px] font-bold md:inline-flex"
+            className="hidden items-center rounded-lg border p-0.5 text-[11px] font-bold lg:inline-flex"
             style={{ borderColor: 'var(--exam-border)' }}
           >
             <button
