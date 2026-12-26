@@ -66,6 +66,7 @@ import {
 } from './ListeningPlayer';
 import { RealExamShell } from './RealExamShell';
 import { ResizableSplitPane } from './ResizableSplitPane';
+import { PostSubmitPassageStudyFooter } from './PostSubmitPassageStudyFooter';
 import { UnitMasteryLoopPanel } from './UnitMasteryLoopPanel';
 import { VocabEndQuiz } from './VocabEndQuiz';
 
@@ -870,6 +871,17 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
             </div>
           );
         })}
+
+        {submitted && (
+          <PostSubmitPassageStudyFooter
+            unit={unit}
+            onSaveVocabToSrs={(item) =>
+              handleSaveSrsWithToast(item.kr, item.exampleKr, item.vn)
+            }
+            onSpeakText={onSpeakText}
+            onLaunchVocabQuiz={() => setVocabQuizOpen(true)}
+          />
+        )}
       </div>
     ) : (
       <div className="space-y-5">
@@ -1175,6 +1187,17 @@ export const ExamRoom: React.FC<ExamRoomProps> = ({
               );
             })}
           </div>
+        )}
+
+        {submitted && (
+          <PostSubmitPassageStudyFooter
+            unit={unit}
+            onSaveVocabToSrs={(item) =>
+              handleSaveSrsWithToast(item.kr, item.exampleKr, item.vn)
+            }
+            onSpeakText={onSpeakText}
+            onLaunchVocabQuiz={() => setVocabQuizOpen(true)}
+          />
         )}
       </div>
     );
