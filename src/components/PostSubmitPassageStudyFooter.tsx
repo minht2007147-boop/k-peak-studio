@@ -10,12 +10,22 @@ import {
   Target,
   Volume2,
 } from 'lucide-react';
-import { getVocabForUnit } from '../data/unitVocabData';
+import { getExpandedVocabForUnit } from '../data/unitVocabData';
 import {
   findPronunciationTipsInText,
   getParagraphTranslationData,
 } from '../engines/koreanLinguisticEngine';
 import type { UnitPack, UnitVocabItem } from '../types';
+
+type VocabPosFilter = 'all' | 'noun' | 'verb_adj' | 'phrase';
+
+function matchesPosFilter(pos: string, filter: VocabPosFilter): boolean {
+  if (filter === 'all') return true;
+  const p = pos.toLowerCase();
+  if (filter === 'noun') return p === 'danh từ';
+  if (filter === 'verb_adj') return p.includes('động từ') && !p.includes('cụm') || p.includes('tính từ') && !p.includes('cụm') || p.includes('phó từ');
+  return p.includes('cụm') || p.includes('thành ngữ') || p.includes('biểu hiện');
+}
 
 interface PostSubmitPassageStudyFooterProps {
   unit: UnitPack;
@@ -65,13 +75,14 @@ function renderHighlightedVn(fullVn: string, evidencePhrases: string[]) {
  * Automatically displayed directly underneath each Reading passage (and Listening transcript)
  * immediately after submitting the exam:
  * 1. Full Passage Vietnamese Translation (section-by-section with bolded evidence phrases)
- * 2. Complete Exam Revision Vocabulary List (with phonetic assimilation, examples, ko-KR audio & 1-click SRS)
+ * 2. Complete Exam Revision Vocabulary List (15–20 words with phonetic assimilation, POS filter, examples, ko-KR audio & 1-click SRS)
  */
 export const PostSubmitPassageStudyFooter: React.FC<
   PostSubmitPassageStudyFooterProps
 > = ({ unit, onSaveVocabToSrs, onSpeakText, onLaunchVocabQuiz }) => {
   const [translationExpanded, setTranslationExpanded] = useState(true);
   const [vocabExpanded, setVocabExpanded] = useState(true);
+  const [posFilter, setPosFilter] = useState<VocabPosFilter>('all');
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
   const [savedAll, setSavedAll] = useState(false);
 
@@ -91,17 +102,19 @@ export const PostSubmitPassageStudyFooter: React.FC<
   }, [unit]);
 
   const vocabItems = useMemo(() => {
-    const base =
-      Array.isArray(unit.vocabList) && unit.vocabList.length > 0
-        ? unit.vocabList
-        : getVocabForUnit(unit.unitNumber);
+    const base = getExpandedVocabForUnit(unit.unitNumber, unit.id, unit.vocabList);
 
     return base.map((item) => {
       if (item.phonetic) return item;
       const tips = findPronunciationTipsInText(item.kr);
       return tips[0] ? { ...item, phonetic: tips[0].phonetic } : item;
     });
-  }, [unit.vocabList, unit.unitNumber]);
+  }, [unit.vocabList, unit.unitNumber, unit.id]);
+
+  const filteredVocabItems = useMemo(
+    () => vocabItems.filter((item) => matchesPosFilter(item.pos, posFilter)),
+    [vocabItems, posFilter],
+  );
 
   const handleSaveOne = (item: UnitVocabItem) => {
     onSaveVocabToSrs(item);
@@ -250,8 +263,37 @@ export const PostSubmitPassageStudyFooter: React.FC<
         </div>
 
         {vocabExpanded && (
-          <div className="grid grid-cols-1 gap-2.5 border-t border-amber-100 p-4 dark:border-slate-800">
-            {vocabItems.map((item) => {
+          <div className="border-t border-amber-100 p-4 dark:border-slate-800">
+            {/* Compact POS Filter Pills */}
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: `Tất cả (${vocabItems.length})` },
+                  { id: 'noun', label: 'Danh từ' },
+                  { id: 'verb_adj', label: 'Động / Tính / Phó từ' },
+                  { id: 'phrase', label: 'Cụm từ & Thành ngữ' },
+                ] as { id: VocabPosFilter; label: string }[]
+              ).map((pill) => {
+                const active = posFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setPosFilter(pill.id)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'bg-[#4F46E5] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-[#4F46E5] dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+            {filteredVocabItems.map((item) => {
               const isSaved = Boolean(savedIds[item.id]);
               return (
                 <div
@@ -320,6 +362,7 @@ export const PostSubmitPassageStudyFooter: React.FC<
                 </div>
               );
             })}
+            </div>
           </div>
         )}
       </div>

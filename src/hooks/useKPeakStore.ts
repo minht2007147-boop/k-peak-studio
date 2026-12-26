@@ -9,6 +9,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { BONUS_READING_PLUS_UNITS } from '../data/bonusReadingPlus';
+import { DIVERSE_READING_TOPICS } from '../data/diverseReadingTopics';
 import { EXTRA_LISTENING_TESTS } from '../data/extraListeningTests';
 import { EXTRA_READING_TESTS } from '../data/extraReadingTests';
 import { LISTENING_UNITS } from '../data/listeningUnits';
@@ -47,6 +48,7 @@ import { useLocalStorage } from './useLocalStorage';
 const INITIAL_UNITS: UnitPack[] = [
   ...READING_UNITS,
   ...BONUS_READING_PLUS_UNITS,
+  ...DIVERSE_READING_TOPICS,
   ...TOPIK_READING_SETS,
   ...EXTRA_READING_TESTS,
   ...LISTENING_UNITS,

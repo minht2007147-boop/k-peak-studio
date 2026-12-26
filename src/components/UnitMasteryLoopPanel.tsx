@@ -12,7 +12,7 @@ import {
   Target,
   Volume2,
 } from 'lucide-react';
-import { getVocabForUnit } from '../data/unitVocabData';
+import { getExpandedVocabForUnit } from '../data/unitVocabData';
 import { convertScoreToUniversityAndTopik } from '../engines/gradeConverter';
 import { findPronunciationTipsInText } from '../engines/koreanLinguisticEngine';
 import type { UnitVocabItem } from '../types';
@@ -51,10 +51,7 @@ export const UnitMasteryLoopPanel: React.FC<UnitMasteryLoopPanelProps> = ({
   const [savedAll, setSavedAll] = useState(false);
 
   const vocabItems = useMemo(() => {
-    const base =
-      Array.isArray(customVocabList) && customVocabList.length > 0
-        ? customVocabList
-        : getVocabForUnit(unitNumber);
+    const base = getExpandedVocabForUnit(unitNumber, undefined, customVocabList);
 
     return base.map((item) => {
       if (item.phonetic) return item;
